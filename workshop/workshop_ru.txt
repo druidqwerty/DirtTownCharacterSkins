@@ -1,0 +1,55 @@
+title=Dirt Town: Набор скинов персонажей (20 3D-образов + Гардероб F8)
+visibility=public
+description=[url=https://boosty.to/lrgpp][img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/baec6e08084ca067fe44e9e6da0fde03a704ab43/docs/banner.png[/img][/url]
+description=Бесплатно, исходники открыты. Код пишет нейросеть, а с меня — постановка задач, тесты и время. Если мод сделал игру лучше: [url=https://boosty.to/lrgpp]поддержать на Boosty[/url].
+description=
+description=[h1]Dirt Town: Набор скинов персонажей — 20 детальных 3D-образов[/h1]
+description=
+description=[img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/baec6e08084ca067fe44e9e6da0fde03a704ab43/docs/preview_grid.png[/img]
+description=
+description=[b]Character Skins Pack[/b] добавляет [b]20 уникальных 3D-скинов рабочих, операторов, спасателей и экспедиционников[/b] в реалистичном стиле Dirt Town, плюс встроенный [b]Гардероб по F8 (RU / EN)[/b]!
+description=
+description=[h2]ОБЯЗАТЕЛЬНО: тестовый билд «Staging 4» (staging4)[/h2]
+description=[b]Требуется последняя ветка «staging4» в Steam:[/b] ПКМ по [b]Dirt Town[/b] -> [b]Свойства...[/b] -> [b]Версии и бета-версии[/b] -> выберите [b]staging4[/b] (код доступа не нужен).
+description=
+description=[h2]Все 20 3D-скинов (4 категории)[/h2]
+description=[list]
+description=[*][b]Стройка (5):[/b] Строитель-монтажник (белая каска с фонарём, сигнальный жилет, пояс с инструментом), Дорожный рабочий (жилет 3-го класса, очки), Главный инженер (синяя каска с щитком и тубусом), Специалист по бетону (респиратор, фартук, наколенники), Мастер-плотник (кепка с карандашом, кожаный пояс).
+description=[*][b]Тяжёлая техника (6):[/b] Оператор экскаватора (оранжевая каска с наушниками, ключи), Водитель самосвала (кепка, гарнитура, стёганый жилет), Шахтёр-проходчик (каска, респиратор, аккумуляторный пояс), Крановщик-высотник (альпинистская каска, страховочная обвязка), Механик тяжёлой техники (комбинезон со следами масла и ключи), Буровик (широкополая каска и прорезиненный фартук).
+description=[*][b]Специалисты (5):[/b] Сварщик-металлург (маска сварщика, кожаный фартук), Пожарный-спасатель (жёлтый шлем, красная разгрузка), Подрывник карьера (шлем с янтарным визором, нагрудник), Электрик подстанции (диэлектрическая каска со щитком, пояс монтера), Полевой фельдшер (шлем с крестом, жилет и аптечка).
+description=[*][b]Экспедиция (4):[/b] Лесоруб-вальщик (каска с сеткой, защита ног), Геодезист-топограф (панама, жилет и тубус), Арктический водитель (шапка-ушанка с очками, полярный рюкзак), Экспедиционник (шапка, авиаторы, альпийский рюкзак и спальник).
+description=[/list]
+description=Каждый образ включает собственный 3D-головной убор, отдельную летнюю и зимнюю 3D-экипировку (60 мешей [code].skin[/code]) и оригинальные текстуры спецодежды [code]1024x1024[/code] (160 PNG) — полностью процедурный Blender + Python без нейросетей и без файлов игры. Все 4 ванильных скина сохранены.
+description=
+description=[h2]Гардероб в игре (F8)[/h2]
+description=[list]
+description=[*]Нажмите [b]F8[/b] в игре (клавишу можно сменить на [code]F7..F10[/code]), выберите категорию и переключите скин на лету.
+description=[*]Выбор сохраняется в [code]character_skins_config.toml[/code] и не сбрасывается при обновлениях.
+description=[*]Полностью совместим с [b]Mod Economy[/b] ([code]VERSION.dll[/code]) и [b]Dirt Town Radio[/b] ([code]WINMM.dll[/code]).
+description=[/list]
+description=
+description=[h2]Установка[/h2]
+description=[olist]
+description=[*][b]Проще всего (в 1 клик):[/b] установите через [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862873015]Dirt Town Mod Installer[/url] — с проверкой SHA-256 и авто-бэкапом сейвов!
+description=[*][b]Вручную (из Steam Workshop):[/b] нажмите [b]«Подписаться»[/b], откройте [code]...\Steam\steamapps\workshop\content\5275590\3862873969\[/code] и скопируйте [b]dxgi.dll[/b] и папку [b]character_skins[/b] рядом с [code]dirttown.exe[/code].
+description=[*][b]Альтернатива (GitHub Releases):[/b] скачайте [code]DirtTownCharacterSkins-v1.0.0-win64.zip[/code] (уберите точку в начале): [code].github.com/druidqwerty/DirtTownCharacterSkins/releases/latest[/code]
+description=[/olist]
+description=
+description=[h2]Безопасность и кооп[/h2]
+description=[list]
+description=[*][b]Без правки data.pack и безопасно для сейвов:[/b] можно заходить к ванильным хостам; чтобы друзья тоже видели кастомные 3D-скины, мод нужен и у них. Для удаления просто уберите [code]dxgi.dll[/code] и папку [code]character_skins/[/code].
+description=[*][b]Открытый код (GitHub Actions CI):[/b] [code]dxgi.dll[/code] импортирует строго [code]KERNEL32.dll[/code] и прозрачно пробрасывает 20 экспортов [code]dxgi[/code] в [code]System32\dxgi.dll[/code] ([code]src/dxgi_proxy.cpp[/code]). Неподписанные прокси-DLL могут вызывать общие эвристики антивирусов — все релизы собираются в GitHub Actions с SLSA Build Provenance и [code]SHA256SUMS.txt[/code].
+description=[*][b]SHA-256 (v1.0.0 CI dxgi.dll):[/b] [code]07D34CF72FA5A52AD5E8C12BB3A50BA9367DB1F1A883E0D106EA6DD53FC4226D[/code]
+description=[*][b]SHA-256 (v1.0.0 CI ZIP):[/b] [code]B390BF19D5CA0A4936206E9E4D6C0C6E001E185C7A6B946123AB2A59EAB6435E[/code]
+description=[*][b]Исходники (уберите точку в начале):[/b] [code].github.com/druidqwerty/DirtTownCharacterSkins[/code]
+description=[/list]
+description=
+description=[h2]Мои моды для Dirt Town[/h2]
+description=[list]
+description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862873015]Установщик модов Dirt Town[/url] — установка и обновление всех моих модов в 1 клик
+description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862247526]Dirt Town: Mod Economy[/url] — экономика для модовой техники, продажа, тест-драйв и кооп
+description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862616563]Dirt Town Radio[/url] — синхронизированное радио Яндекс Музыки в кабине
+description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862313240]Mercedes-Benz G 350 d | Пак Station Wagon 4.5[/url] — 5 детальных версий W464 G 350 d
+description=[/list]
+description=
+description=© 2026 druidqwerty. Лицензия MIT.
