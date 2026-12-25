@@ -1,0 +1,393 @@
+r"""
+Blender 5.3 preview renderer for Dirt Town Character Skins Pack.
+Renders:
+  1. docs/preview_grid.png (1920x1080, 4x5 contact sheet of all 20 3D skins with crisp EN/RU titles)
+  2. workshop/preview.png  (1280x720, <900 KiB, 16:9 Dirt Town quarry showcase hero banner)
+
+Usage:
+  "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/render_previews.py
+"""
+from __future__ import annotations
+
+import math
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+import bpy
+import numpy as np
+from mathutils import Euler, Vector
+
+TOOLS_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = TOOLS_DIR.parent
+ASSETS_DIR = PROJECT_DIR / "assets" / "character_skins"
+DOCS_DIR = PROJECT_DIR / "docs"
+WORKSHOP_DIR = PROJECT_DIR / "workshop"
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+from digs_io import DEFAULT_DATA_PACK, DataPackReader, dt_to_blender, parse_skin
+from skin_catalog import SKINS
+
+
+def _create_blender_obj_from_skin(
+    name: str,
+    skin_data: dict,
+    tex_path: Optional[Path] = None,
+    tex_bytes_tmp: Optional[Path] = None,
+    roughness: float = 0.58,
+    metallic: float = 0.05,
+    loc: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+    rot_z: float = 0.0,
+) -> bpy.types.Object:
+    verts = skin_data["verts"]
+    tris = skin_data["indices"].reshape(-1, 3)
+    pos_bl = dt_to_blender(verts["pos"])
+    uv_dx = verts["uv"]
+
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(pos_bl.tolist(), [], tris.tolist())
+
+    # Assign Blender UVs (flip V back: v_bl = 1.0 - v_dx)
+    uv_layer = me.uv_layers.new(name="UVMap")
+    loop_vi = np.empty(len(me.loops), dtype=np.int32)
+    me.loops.foreach_get("vertex_index", loop_vi)
+    uv_bl = np.empty((len(loop_vi), 2), dtype=np.float32)
+    uv_bl[:, 0] = uv_dx[loop_vi, 0]
+    uv_bl[:, 1] = 1.0 - uv_dx[loop_vi, 1]
+    uv_layer.data.foreach_set("uv", uv_bl.reshape(-1))
+
+    n_polys = len(me.polygons)
+    if n_polys > 0:
+        me.polygons.foreach_set("use_smooth", [True] * n_polys)
+    me.update()
+
+    # Principled BSDF material
+    mat = bpy.data.materials.new(name=f"Mat_{name}")
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    bsdf.inputs["Roughness"].default_value = roughness
+    if "Metallic" in bsdf.inputs:
+        bsdf.inputs["Metallic"].default_value = metallic
+
+    img_file = tex_path if tex_path is not None else tex_bytes_tmp
+    if img_file is not None and img_file.is_file():
+        tex_node = nt.nodes.new("ShaderNodeTexImage")
+        tex_node.image = bpy.data.images.load(str(img_file), check_existing=True)
+        nt.links.new(tex_node.outputs["Color"], bsdf.inputs["Base Color"])
+    else:
+        bsdf.inputs["Base Color"].default_value = (0.58, 0.42, 0.33, 1.0)
+
+    me.materials.append(mat)
+    obj = bpy.data.objects.new(name, me)
+    obj.location = Vector(loc)
+    obj.rotation_euler = Euler((0.0, 0.0, rot_z), "XYZ")
+    bpy.context.collection.objects.link(obj)
+    return obj
+
+
+def _setup_studio_scene(res_x: int, res_y: int) -> bpy.types.Object:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+
+    # Use EEVEE Next (super fast, crisp PBR shadows & speculars in Blender 5.3!)
+    for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
+        try:
+            scene.render.engine = eng
+            break
+        except Exception:
+            continue
+
+    scene.render.resolution_x = res_x
+    scene.render.resolution_y = res_y
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGB"
+    if hasattr(scene, "eevee"):
+        if hasattr(scene.eevee, "taa_render_samples"):
+            scene.eevee.taa_render_samples = 24
+        if hasattr(scene.eevee, "use_gtao"):
+            scene.eevee.use_gtao = True
+
+    scene.view_settings.view_transform = "AgX" if "AgX" in [i.identifier for i in scene.view_settings.bl_rna.properties["view_transform"].enum_items] else "Filmic"
+    scene.view_settings.exposure = 0.15
+
+    # Warm Dirt Town golden-hour quarry sky backdrop
+    world = bpy.data.worlds.new("DirtTownWorld")
+    scene.world = world
+    wt = world.node_tree
+    bg = wt.nodes.get("Background")
+    if bg:
+        bg.inputs["Color"].default_value = (0.14, 0.12, 0.10, 1.0)
+        bg.inputs["Strength"].default_value = 0.75
+
+    # Textured quarry ground disc + subtle curved backdrop cyclorama
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=6.5, depth=0.06, location=(0.0, 0.0, -0.03))
+    floor = bpy.context.active_object
+    fmat = bpy.data.materials.new("QuarryFloor")
+    fbsdf = fmat.node_tree.nodes.get("Principled BSDF")
+    fbsdf.inputs["Base Color"].default_value = (0.20, 0.15, 0.11, 1.0)
+    fbsdf.inputs["Roughness"].default_value = 0.92
+    floor.data.materials.append(fmat)
+
+    # 3-point warm Dirt Town studio lighting (sun key + cool sky fill + warm amber rim)
+    def add_light(name, ltype, energy, color, loc, rot, size=1.5):
+        ld = bpy.data.lights.new(name, type=ltype)
+        ld.energy = energy
+        ld.color = color
+        if ltype == "AREA":
+            ld.size = size
+        lo = bpy.data.objects.new(name, ld)
+        lo.location = Vector(loc)
+        lo.rotation_euler = Euler(rot, "XYZ")
+        bpy.context.collection.objects.link(lo)
+
+    add_light("Key", "AREA", 240.0, (1.0, 0.93, 0.84), (-2.2, -2.6, 2.7), (math.radians(56), 0.0, math.radians(-38)), size=2.2)
+    add_light("Fill", "AREA", 95.0, (0.76, 0.86, 1.0), (2.4, -2.0, 1.9), (math.radians(66), 0.0, math.radians(46)), size=2.8)
+    add_light("Rim", "AREA", 180.0, (1.0, 0.76, 0.48), (0.6, 2.6, 2.5), (math.radians(-58), 0.0, math.radians(165)), size=2.4)
+
+    # Camera
+    cam_d = bpy.data.cameras.new("Cam")
+    cam_d.lens = 58.0
+    cam = bpy.data.objects.new("Cam", cam_d)
+    bpy.context.collection.objects.link(cam)
+    scene.camera = cam
+    return cam
+
+
+def _aim_camera(cam: bpy.types.Object, loc: Tuple[float, float, float], target: Tuple[float, float, float], lens: float = 58.0) -> None:
+    cam.location = Vector(loc)
+    direction = Vector(target) - cam.location
+    cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+    cam.data.lens = lens
+
+
+def main() -> None:
+    t0 = time.time()
+    DOCS_DIR.mkdir(parents=True, exist_ok=True)
+    WORKSHOP_DIR.mkdir(parents=True, exist_ok=True)
+
+    print("[render_previews] Loading vanilla bare_body & base garments (read-only)...")
+    pack = DataPackReader(DEFAULT_DATA_PACK)
+    bare_body = parse_skin(pack.read_bytes("avatar/bare_body.skin"))
+    tanktop = parse_skin(pack.read_bytes("avatar/tanktop.skin"))
+    flannel = parse_skin(pack.read_bytes("avatar/flannel.skin"))
+    puffer = parse_skin(pack.read_bytes("avatar/puffer.skin"))
+    pants = parse_skin(pack.read_bytes("avatar/pants.skin"))
+    boots = parse_skin(pack.read_bytes("avatar/boots.skin"))
+
+    with tempfile.TemporaryDirectory(prefix="dt_previews_") as tmp_s:
+        tmp = Path(tmp_s)
+        # ------------------------------------------------------------------
+        # 1. Render all 20 individual character cards (full head-to-boot 3/4 view!)
+        # ------------------------------------------------------------------
+        cam = _setup_studio_scene(576, 384)
+        _aim_camera(cam, (-0.56, -3.28, 1.08), (0.0, 0.0, 0.87), lens=44.0)
+
+        # Keep bare_body + undershirt tanktop persistent across renders
+        bb_obj = _create_blender_obj_from_skin("bare_body", bare_body, tex_path=None, roughness=0.68)
+        bb_obj.data.materials[0].node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (0.56, 0.37, 0.27, 1.0)
+        tk_obj = _create_blender_obj_from_skin("tanktop", tanktop, tex_path=None, roughness=0.82)
+        tk_bsdf = tk_obj.data.materials[0].node_tree.nodes.get("Principled BSDF")
+        tk_bsdf.inputs["Base Color"].default_value = (0.16, 0.17, 0.19, 1.0)
+
+        card_paths = []
+        for skin in SKINS:
+            num = skin["num"]
+            tag = f"{num:02d}"
+            # Show winter outfit for arctic_convoy (#13), full work pants + shirt + gear for all others
+            use_winter = (skin["id"] == "arctic_convoy")
+            tk_obj.hide_render = use_winter
+            # Harmonize undershirt color with outfit dark tone
+            dc = skin["palette"]["dark"]
+            tk_bsdf.inputs["Base Color"].default_value = (
+                max(0.06, (dc[0] / 255.0) ** 2.2 * 1.4),
+                max(0.06, (dc[1] / 255.0) ** 2.2 * 1.4),
+                max(0.06, (dc[2] / 255.0) ** 2.2 * 1.4),
+                1.0,
+            )
+            top_skin = puffer if use_winter else flannel
+            top_tex = ASSETS_DIR / (f"puffer_{tag}.png" if use_winter else f"flannel_{tag}.png")
+            gear_skin = parse_skin((ASSETS_DIR / (f"gear_{tag}_w.skin" if use_winter else f"gear_{tag}.skin")).read_bytes())
+            gear_tex = ASSETS_DIR / (f"gear_{tag}_w.png" if use_winter else f"gear_{tag}.png")
+            head_skin = parse_skin((ASSETS_DIR / f"head_{tag}.skin").read_bytes())
+            head_tex = ASSETS_DIR / f"head_{tag}.png"
+
+            objs = [
+                _create_blender_obj_from_skin(f"top_{tag}", top_skin, top_tex, roughness=0.72),
+                _create_blender_obj_from_skin(f"pants_{tag}", pants, ASSETS_DIR / f"pants_{tag}.png", roughness=0.78),
+                _create_blender_obj_from_skin(f"boots_{tag}", boots, ASSETS_DIR / f"boots_{tag}.png", roughness=0.62),
+                _create_blender_obj_from_skin(f"head_{tag}", head_skin, head_tex, roughness=0.38, metallic=0.12),
+                _create_blender_obj_from_skin(f"gear_{tag}", gear_skin, gear_tex, roughness=0.52, metallic=0.15),
+            ]
+            out_card = tmp / f"card_{tag}.png"
+            bpy.context.scene.render.filepath = str(out_card)
+            bpy.ops.render.render(write_still=True)
+            card_paths.append(out_card)
+
+            # Remove temporary skin objects & meshes/materials to keep memory clean
+            for o in objs:
+                me = o.data
+                bpy.data.objects.remove(o, do_unlink=True)
+                if me and me.users == 0:
+                    bpy.data.meshes.remove(me, do_unlink=True)
+            print(f"  Rendered preview card {tag}/20 ({skin['id']})")
+
+        # ------------------------------------------------------------------
+        # 2. Render Workshop Hero Showcase (7 diverse standout characters side-by-side!)
+        # ------------------------------------------------------------------
+        print("[render_previews] Rendering Workshop 16:9 hero lineup...")
+        cam = _setup_studio_scene(1280, 720)
+        _aim_camera(cam, (0.0, -5.55, 1.08), (0.0, 0.0, 0.88), lens=44.0)
+
+        hero_ids = [
+            ("site_foreman", -1.92, 0.38, 0.26, False),
+            ("heavy_welder", -1.28, 0.20, 0.16, False),
+            ("crane_rigger", -0.64, 0.06, 0.08, False),
+            ("emergency_rescue", 0.0, -0.04, 0.0, False),
+            ("quarry_miner", 0.64, 0.06, -0.08, False),
+            ("arctic_convoy", 1.28, 0.20, -0.16, True),
+            ("timber_carpenter", 1.92, 0.38, -0.26, False),
+        ]
+        skin_by_id = {s["id"]: s for s in SKINS}
+        for sid, hx, hy, hrot, use_w in hero_ids:
+            s = skin_by_id[sid]
+            tag = f"{s['num']:02d}"
+            bobj = _create_blender_obj_from_skin(f"h_bb_{tag}", bare_body, None, roughness=0.68, loc=(hx, hy, 0.0), rot_z=hrot)
+            bobj.data.materials[0].node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (0.56, 0.37, 0.27, 1.0)
+            if not use_w:
+                tobj = _create_blender_obj_from_skin(f"h_tk_{tag}", tanktop, None, roughness=0.82, loc=(hx, hy, 0.0), rot_z=hrot)
+                dc = s["palette"]["dark"]
+                tobj.data.materials[0].node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (
+                    max(0.06, (dc[0] / 255.0) ** 2.2 * 1.4),
+                    max(0.06, (dc[1] / 255.0) ** 2.2 * 1.4),
+                    max(0.06, (dc[2] / 255.0) ** 2.2 * 1.4),
+                    1.0,
+                )
+            top_sk = puffer if use_w else flannel
+            top_tx = ASSETS_DIR / (f"puffer_{tag}.png" if use_w else f"flannel_{tag}.png")
+            g_sk = parse_skin((ASSETS_DIR / (f"gear_{tag}_w.skin" if use_w else f"gear_{tag}.skin")).read_bytes())
+            g_tx = ASSETS_DIR / (f"gear_{tag}_w.png" if use_w else f"gear_{tag}.png")
+            h_sk = parse_skin((ASSETS_DIR / f"head_{tag}.skin").read_bytes())
+            _create_blender_obj_from_skin(f"h_top_{tag}", top_sk, top_tx, roughness=0.72, loc=(hx, hy, 0.0), rot_z=hrot)
+            _create_blender_obj_from_skin(f"h_p_{tag}", pants, ASSETS_DIR / f"pants_{tag}.png", roughness=0.78, loc=(hx, hy, 0.0), rot_z=hrot)
+            _create_blender_obj_from_skin(f"h_b_{tag}", boots, ASSETS_DIR / f"boots_{tag}.png", roughness=0.62, loc=(hx, hy, 0.0), rot_z=hrot)
+            _create_blender_obj_from_skin(f"h_hd_{tag}", h_sk, ASSETS_DIR / f"head_{tag}.png", roughness=0.38, metallic=0.12, loc=(hx, hy, 0.0), rot_z=hrot)
+            _create_blender_obj_from_skin(f"h_gr_{tag}", g_sk, g_tx, roughness=0.52, metallic=0.15, loc=(hx, hy, 0.0), rot_z=hrot)
+
+        raw_hero = tmp / "hero_raw.png"
+        bpy.context.scene.render.filepath = str(raw_hero)
+        bpy.ops.render.render(write_still=True)
+
+        # ------------------------------------------------------------------
+        # 3. Composite crisp 1920x1080 4x5 contact sheet + optimized <900 KiB Workshop cover
+        #    via system Python 3.10 Pillow (for crisp TrueType Cyrillic + Latin labels)
+        # ------------------------------------------------------------------
+        comp_script = tmp / "composite.py"
+        meta_lines = []
+        for s in SKINS:
+            meta_lines.append(f"({s['num']}, {s['name_en']!r}, {s['name_ru']!r}, {s['category']!r})")
+        comp_code = f"""
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageFont
+
+tmp = Path(r"{tmp}")
+grid_out = Path(r"{DOCS_DIR / 'preview_grid.png'}")
+ws_out = Path(r"{WORKSHOP_DIR / 'preview.png'}")
+skins = [{", ".join(meta_lines)}]
+
+CAT_COL = {{
+    "construction": (235, 194, 42),
+    "heavy_machinery": (236, 118, 32),
+    "specialist": (214, 54, 52),
+    "expedition": (78, 168, 96),
+}}
+
+def load_font(size, bold=False):
+    candidates = [
+        r"C:\\Windows\\Fonts\\segoeuib.ttf" if bold else r"C:\\Windows\\Fonts\\segoeui.ttf",
+        r"C:\\Windows\\Fonts\\arialbd.ttf" if bold else r"C:\\Windows\\Fonts\\arial.ttf",
+    ]
+    for p in candidates:
+        if Path(p).is_file():
+            return ImageFont.truetype(p, size)
+    return ImageFont.load_default()
+
+# 1. 1920x1080 5 cols x 4 rows contact sheet (each tile 384x252 + 72px header bar)
+W, H = 1920, 1080
+HDR = 64
+canvas = Image.new("RGB", (W, H), (22, 20, 18))
+draw = ImageDraw.Draw(canvas)
+
+f_title = load_font(28, bold=True)
+f_sub = load_font(16, bold=False)
+f_en = load_font(15, bold=True)
+f_ru = load_font(13, bold=False)
+
+draw.rectangle([0, 0, W, HDR], fill=(28, 25, 22))
+draw.rectangle([0, HDR - 3, W, HDR], fill=(236, 168, 36))
+draw.text((24, 16), "DIRT TOWN: CHARACTER SKINS PACK — 20 PROCEDURAL 3D OUTFITS", font=f_title, fill=(244, 240, 232))
+draw.text((1370, 23), "Construction  •  Heavy Machinery  •  Specialist  •  Expedition", font=f_sub, fill=(196, 188, 174))
+
+cols, rows = 5, 4
+tw = W // cols           # 384
+th = (H - HDR) // rows   # 254
+
+for idx, (num, en, ru, cat) in enumerate(skins):
+    r, c = divmod(idx, cols)
+    x0 = c * tw
+    y0 = HDR + r * th
+    card = Image.open(tmp / f"card_{{num:02d}}.png").convert("RGB")
+    # Crop/fit nicely into (tw - 6, th - 6)
+    inner_w, inner_h = tw - 6, th - 6
+    # Center-crop slightly to keep full character tall and prominent
+    cw, ch = card.size
+    crop_w = int(ch * (inner_w / inner_h))
+    cx0 = max(0, (cw - crop_w) // 2)
+    card = card.crop((cx0, 0, min(cw, cx0 + crop_w), ch)).resize((inner_w, inner_h), Image.Resampling.LANCZOS)
+    canvas.paste(card, (x0 + 3, y0 + 3))
+
+    # Bottom translucent caption strip
+    strip_h = 44
+    strip = Image.new("RGBA", (inner_w, strip_h), (16, 15, 14, 205))
+    canvas.paste(strip, (x0 + 3, y0 + 3 + inner_h - strip_h), strip)
+    acc = CAT_COL.get(cat, (220, 180, 40))
+    draw.rectangle([x0 + 3, y0 + 3 + inner_h - strip_h, x0 + 8, y0 + 3 + inner_h], fill=acc)
+    draw.text((x0 + 16, y0 + 3 + inner_h - strip_h + 4), f"{{num:02d}}. {{en}}", font=f_en, fill=(246, 244, 238))
+    draw.text((x0 + 16, y0 + 3 + inner_h - strip_h + 23), ru, font=f_ru, fill=(188, 184, 174))
+
+canvas.save(grid_out, format="PNG", optimize=True, compress_level=9)
+
+# 2. Workshop cover 1280x720 (< 900 KiB, clean minimal branding, no clutter)
+hero = Image.open(tmp / "hero_raw.png").convert("RGB")
+hdraw = ImageDraw.Draw(hero, "RGBA")
+# Subtle top & bottom cinematic gradient bars
+hdraw.rectangle([0, 0, 1280, 82], fill=(18, 16, 14, 170))
+hdraw.rectangle([0, 78, 1280, 82], fill=(236, 168, 36, 230))
+hdraw.rectangle([0, 660, 1280, 720], fill=(18, 16, 14, 185))
+f_h1 = load_font(36, bold=True)
+f_h2 = load_font(20, bold=False)
+hdraw.text((34, 18), "CHARACTER SKINS PACK", font=f_h1, fill=(248, 244, 236, 255))
+hdraw.text((870, 29), "20 CUSTOM 3D WORKWEAR OUTFITS", font=f_h2, fill=(240, 198, 72, 255))
+hdraw.text((34, 678), "Dirt Town  •  20 Unique 3D Helmets, Gear, Backpacks & Tools  •  Summer & Winter", font=f_h2, fill=(224, 218, 206, 255))
+
+# Save optimized PNG; if > 880 KiB, cleanly quantize to 256 adaptive colors so it's strictly < 900 KiB!
+hero.save(ws_out, format="PNG", optimize=True, compress_level=9)
+if ws_out.stat().st_size > 880 * 1024:
+    q = hero.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG)
+    q.save(ws_out, format="PNG", optimize=True, compress_level=9)
+
+print(f"Saved {{grid_out.name}} ({{grid_out.stat().st_size/1024:.1f}} KiB) and {{ws_out.name}} ({{ws_out.stat().st_size/1024:.1f}} KiB)")
+"""
+        comp_script.write_text(comp_code, encoding="utf-8")
+        subprocess.run(["python", str(comp_script)], check=True)
+
+    print(f"[render_previews] DONE in {time.time() - t0:.1f}s")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,952 @@
+#include "aob.h"
+#include "config.h"
+#include "logger.h"
+#include "skins_catalog.h"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+
+#define EXPECT_TRUE(cond, msg)                                                           \
+    do {                                                                                 \
+        if (!(cond)) {                                                                   \
+            std::fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg));       \
+            ++g_failures;                                                                \
+            return false;                                                                \
+        }                                                                                \
+    } while (0)
+
+#define EXPECT_EQ_U64(actual, expected, label)                                           \
+    do {                                                                                 \
+        const uint64_t _a = static_cast<uint64_t>(actual);                               \
+        const uint64_t _e = static_cast<uint64_t>(expected);                             \
+        if (_a != _e) {                                                                  \
+            std::fprintf(stderr, "FAIL [%s:%d]: %s = 0x%llx (expected 0x%llx)\n",        \
+                         __FILE__, __LINE__, (label),                                    \
+                         static_cast<unsigned long long>(_a),                            \
+                         static_cast<unsigned long long>(_e));                           \
+            ++g_failures;                                                                \
+            return false;                                                                \
+        }                                                                                \
+    } while (0)
+
+bool ReadWholeFile(const std::wstring& path, std::vector<uint8_t>& out) {
+    out.clear();
+    HANDLE h = CreateFileW(
+        path.c_str(),
+        GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr
+    );
+    if (h == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+
+    LARGE_INTEGER sz{};
+    if (!GetFileSizeEx(h, &sz) || sz.QuadPart <= 0) {
+        CloseHandle(h);
+        return false;
+    }
+
+    out.resize(static_cast<size_t>(sz.QuadPart));
+    size_t offset = 0;
+    while (offset < out.size()) {
+        const size_t rem = out.size() - offset;
+        const DWORD chunk = rem > 4u * 1024u * 1024u
+            ? 4u * 1024u * 1024u
+            : static_cast<DWORD>(rem);
+        DWORD got = 0;
+        if (!ReadFile(h, out.data() + offset, chunk, &got, nullptr) || got == 0) {
+            CloseHandle(h);
+            out.clear();
+            return false;
+        }
+        offset += static_cast<size_t>(got);
+    }
+
+    CloseHandle(h);
+    return true;
+}
+
+bool RvaToFileOffset(
+    const IMAGE_NT_HEADERS64* nt,
+    const IMAGE_SECTION_HEADER* sections,
+    DWORD rva,
+    size_t fileSize,
+    size_t& outOffset
+) {
+    const WORD n = nt->FileHeader.NumberOfSections;
+    const uint64_t rva64 = static_cast<uint64_t>(rva);
+    for (WORD i = 0; i < n; ++i) {
+        const uint64_t secStart = static_cast<uint64_t>(sections[i].VirtualAddress);
+        const uint64_t secSpan = static_cast<uint64_t>((std::max)(sections[i].Misc.VirtualSize, sections[i].SizeOfRawData));
+        if (rva64 >= secStart && rva64 < secStart + secSpan) {
+            const uint64_t delta = rva64 - secStart;
+            if (delta >= static_cast<uint64_t>(sections[i].SizeOfRawData)) {
+                return false;
+            }
+            const uint64_t off = static_cast<uint64_t>(sections[i].PointerToRawData) + delta;
+            if (off >= static_cast<uint64_t>(fileSize)) {
+                return false;
+            }
+            outOffset = static_cast<size_t>(off);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ReadCStringAtRva(
+    const std::vector<uint8_t>& img,
+    const IMAGE_NT_HEADERS64* nt,
+    const IMAGE_SECTION_HEADER* sections,
+    DWORD rva,
+    std::string& out
+) {
+    size_t off = 0;
+    if (!RvaToFileOffset(nt, sections, rva, img.size(), off)) {
+        return false;
+    }
+    size_t end = off;
+    while (end < img.size() && img[end] != 0) {
+        ++end;
+    }
+    if (end >= img.size()) {
+        return false;
+    }
+    out.assign(reinterpret_cast<const char*>(img.data() + off), end - off);
+    return true;
+}
+
+struct TempDirCleanup {
+    std::wstring dir;
+    std::vector<std::wstring> files;
+    ~TempDirCleanup() {
+        for (const std::wstring& f : files) {
+            DeleteFileW(f.c_str());
+        }
+        if (!dir.empty()) {
+            RemoveDirectoryW(dir.c_str());
+        }
+    }
+};
+
+// Test 1: skins.toml parsing (20 skins, UTF-8 Cyrillic, multiline tables, corrupt/duplicate resilience)
+bool Test1_SkinsCatalogParsing() {
+    std::string toml = "\xEF\xBB\xBF# 20 crew outfits catalog\nversion = \"1.0.0\"\n\n";
+    static constexpr const char* kCategories[4] = {
+        "construction", "machinery", "services", "expedition"
+    };
+
+    for (int i = 1; i <= 20; ++i) {
+        char buf[640]{};
+        _snprintf_s(
+            buf, sizeof(buf), _TRUNCATE,
+            "[[skin]]\n"
+            "id = \"crew_%02d\"\n"
+            "name_en = \"Crew Outfit #%02d \\\"Pro\\\"\"\n"
+            "name_ru = \"Строитель-монтажник №%02d\"\n"
+            "category = \"%s\"\n"
+            "summer_garments = { \"avatar/hair.skin\" = \"avatar/dtskins/head_%02d.skin\", \"avatar/boots.skin\" = \"avatar/dtskins/boots_%02d.skin\" }\n"
+            "winter_garments = {\n"
+            "  \"avatar/beanie.skin\" = \"avatar/dtskins/head_%02d.skin\", # winter head\n"
+            "  \"avatar/boots.skin\" = \"avatar/dtskins/boots_%02d.skin\"\n"
+            "}\n"
+            "textures = { \"avatar/flannel.skin\" = \"avatar/dtskins/flannel_%02d.png\" }\n\n",
+            i, i, i, kCategories[(i - 1) % 4], i, i, i, i, i
+        );
+        toml.append(buf);
+    }
+
+    // Append malformed / empty / duplicate entries that must be ignored safely
+    toml.append(
+        "this is garbage without equals\n"
+        "[[skin]]\n"
+        "id = \"crew_01\"\n" // duplicate id -> ignored
+        "name_en = \"Duplicate\"\n"
+        "[[skin]]\n"
+        "id = \"bad id with spaces\"\n" // invalid id -> ignored
+        "name_en = \"Invalid\"\n"
+        "[[skin]]\n"
+        "name_en = \"Missing ID\"\n"
+    );
+
+    dtcs::SkinsCatalog cat{};
+    std::string err;
+    EXPECT_TRUE(dtcs::ParseSkinsCatalogToml(toml, cat, &err), "ParseSkinsCatalogToml should succeed");
+    EXPECT_TRUE(cat.version == "1.0.0", "catalog version mismatch");
+    EXPECT_EQ_U64(cat.skins.size(), 20, "expected exactly 20 valid unique skins");
+    EXPECT_TRUE(cat.skins[0].id == "crew_01", "first skin id");
+    EXPECT_TRUE(cat.skins[0].name_en == "Crew Outfit #01 \"Pro\"", "escaped quotes in name_en");
+    EXPECT_TRUE(cat.skins[0].name_ru == "Строитель-монтажник №01", "UTF-8 Cyrillic name_ru");
+    EXPECT_TRUE(cat.skins[0].category == "construction", "skin 1 category");
+    EXPECT_TRUE(cat.skins[19].id == "crew_20", "20th skin id");
+    EXPECT_TRUE(cat.skins[19].category == "expedition", "20th skin category");
+    EXPECT_EQ_U64(cat.skins[0].summer_garments.size(), 2, "summer_garments count");
+    EXPECT_EQ_U64(cat.skins[0].winter_garments.size(), 2, "winter_garments count (multiline)");
+    EXPECT_EQ_U64(cat.skins[0].textures.size(), 1, "textures count");
+
+    std::printf("PASS: Test 1 (skins.toml parser: 20 skins, UTF-8 Cyrillic, multiline tables, corrupt/duplicate guards)\n");
+    return true;
+}
+
+// Test 2: avatar.toml [[figure.outfit]] generation & strict insertion before [photo_camera]
+bool Test2_AvatarTomlInjectionAndEscaping() {
+    const std::string skinsToml =
+        "version = \"1.0.0\"\n"
+        "[[skin]]\n"
+        "id = \"site_foreman\"\n"
+        "name_en = \"Site Foreman\"\n"
+        "name_ru = \"Бригадир\"\n"
+        "category = \"construction\"\n"
+        "summer_garments = { \"avatar/hair.skin\" = \"avatar/dtskins/head_01.skin\", \"avatar/boots.skin\" = \"avatar/dtskins/boots_01.skin\" }\n"
+        "winter_garments = { \"avatar/beanie.skin\" = \"avatar/dtskins/head_01.skin\", \"avatar/boots.skin\" = \"avatar/dtskins/boots_01.skin\" }\n"
+        "textures = { \"avatar/flannel.skin\" = \"avatar/dtskins/flannel_01.png\" }\n"
+        "[[skin]]\n"
+        "id = \"texture_only\"\n"
+        "name_en = \"Texture Only\"\n"
+        "textures = { \"avatar/puffer.skin\" = \"avatar/dtskins/puffer_02.png\" }\n";
+
+    dtcs::SkinsCatalog cat{};
+    EXPECT_TRUE(dtcs::ParseSkinsCatalogToml(skinsToml, cat), "parse 2 test skins");
+    EXPECT_EQ_U64(cat.skins.size(), 2, "2 skins loaded");
+
+    const std::string vanillaAvatar =
+        "[figure]\n"
+        "file = \"avatar/bare_body.skin\"\n"
+        "[[figure.outfit]]\n"
+        "textures = { \"avatar/flannel.skin\" = \"avatar/flannel_white.png\" }\n"
+        "[[figure.outfit]]\n"
+        "textures = { \"avatar/flannel.skin\" = \"avatar/flannel_green.png\" }\n"
+        "[[figure.outfit]]\n"
+        "garments = { \"avatar/flannel.skin\" = \"avatar/hoodie.skin\" }\n"
+        "textures = { \"avatar/beanie.skin\" = \"avatar/beanie_black.png\" }\n"
+        "[photo_camera]\n"
+        "take_clip = \"Camera_Take\"\n";
+
+    const std::string injected = dtcs::InjectOutfitsIntoAvatarToml(vanillaAvatar, cat);
+
+    // 1. [photo_camera] must remain present and AFTER our injected outfits
+    const size_t posPhoto = injected.find("[photo_camera]");
+    const size_t posHead01 = injected.find("avatar/dtskins/head_01.skin");
+    const size_t posPuffer02 = injected.find("avatar/dtskins/puffer_02.png");
+    EXPECT_TRUE(posPhoto != std::string::npos, "[photo_camera] preserved");
+    EXPECT_TRUE(posHead01 != std::string::npos && posHead01 < posPhoto, "custom skin #1 inserted before [photo_camera]");
+    EXPECT_TRUE(posPuffer02 != std::string::npos && posPuffer02 < posPhoto, "custom skin #2 inserted before [photo_camera]");
+
+    // 2. Overlapping key "avatar/boots.skin" from summer + winter must be deduplicated (only 1 occurrence in outfit #1)
+    const size_t firstBoots = injected.find("\"avatar/boots.skin\"");
+    EXPECT_TRUE(firstBoots != std::string::npos, "boots key present");
+    const size_t secondBoots = injected.find("\"avatar/boots.skin\"", firstBoots + 1);
+    EXPECT_TRUE(secondBoots == std::string::npos, "overlapping summer/winter key must be deduplicated");
+
+    // 3. Total [[figure.outfit]] count == 3 vanilla + 2 custom == 5
+    size_t outfitCount = 0;
+    size_t searchPos = 0;
+    while ((searchPos = injected.find("[[figure.outfit]]", searchPos)) != std::string::npos) {
+        ++outfitCount;
+        searchPos += 17;
+    }
+    EXPECT_EQ_U64(outfitCount, 5, "3 vanilla + 2 custom [[figure.outfit]] blocks");
+
+    // 4. Fallback insertion when [photo_camera] is absent
+    const std::string noPhotoAvatar =
+        "[figure]\n"
+        "[[figure.outfit]]\n"
+        "textures = { \"avatar/beanie.skin\" = \"avatar/beanie_black.png\" }\n"
+        "[look_back]\n"
+        "from_deg = 100\n";
+    const std::string injectedFallback = dtcs::InjectOutfitsIntoAvatarToml(noPhotoAvatar, cat);
+    const size_t fbHead = injectedFallback.find("avatar/dtskins/head_01.skin");
+    const size_t fbLook = injectedFallback.find("[look_back]");
+    EXPECT_TRUE(fbHead != std::string::npos && fbLook != std::string::npos && fbHead < fbLook,
+                "fallback insertion must place outfits right after last [[figure.outfit]] before [look_back]");
+
+    // 5. TOML string escaping + invalid UTF-8 sanitization
+    const std::string esc = dtcs::EscapeTomlString("A\"B\\C\n\t\x01\xFF");
+    EXPECT_TRUE(esc == "A\\\"B\\\\C\\n\\t\\u0001\xEF\xBF\xBD", "EscapeTomlString mismatch");
+
+    std::printf("PASS: Test 2 (avatar.toml outfit generation, deduplication, strict pre-[photo_camera] insertion, escaping)\n");
+    return true;
+}
+
+// Test 3: Path security against traversal (.., :, \, control chars, unrelated absolute dirs)
+bool Test3_VirtualAssetPathSecurity() {
+    const std::string gameDir = "G:\\Steam\\steamapps\\common\\Dirt Town";
+    std::string rel;
+
+    // Valid avatar.toml forms
+    EXPECT_TRUE(dtcs::ClassifyAssetPath("avatar.toml", gameDir, rel) == dtcs::VirtualAssetKind::AvatarToml,
+                "bare avatar.toml");
+    EXPECT_TRUE(dtcs::ClassifyAssetPath("data/avatar.toml", gameDir, rel) == dtcs::VirtualAssetKind::AvatarToml,
+                "data/avatar.toml");
+    EXPECT_TRUE(dtcs::ClassifyAssetPath("./data/avatar.toml", gameDir, rel) == dtcs::VirtualAssetKind::AvatarToml,
+                "./data/avatar.toml");
+    EXPECT_TRUE(dtcs::ClassifyAssetPath("G:\\Steam\\steamapps\\common\\Dirt Town\\data\\avatar.toml", gameDir, rel) ==
+                    dtcs::VirtualAssetKind::AvatarToml,
+                "absolute gameDir/data/avatar.toml");
+    EXPECT_TRUE(dtcs::ClassifyAssetPath("g:/steam/steamapps/common/dirt town/data/avatar.toml", gameDir, rel) ==
+                    dtcs::VirtualAssetKind::AvatarToml,
+                "case-insensitive forward-slash gameDir/data/avatar.toml");
+
+    // Valid avatar/dtskins/ forms
+    EXPECT_TRUE(dtcs::ClassifyAssetPath("avatar/dtskins/head_01.skin", gameDir, rel) == dtcs::VirtualAssetKind::DtSkinFile &&
+                    rel == "head_01.skin",
+                "bare avatar/dtskins/head_01.skin");
+    EXPECT_TRUE(dtcs::ClassifyAssetPath("data/avatar/dtskins/flannel_01.png", gameDir, rel) == dtcs::VirtualAssetKind::DtSkinFile &&
+                    rel == "flannel_01.png",
+                "data/avatar/dtskins/flannel_01.png");
+    EXPECT_TRUE(dtcs::ClassifyAssetPath("G:\\Steam\\steamapps\\common\\Dirt Town\\data/avatar/dtskins/sub/tex_02.png", gameDir, rel) ==
+                    dtcs::VirtualAssetKind::DtSkinFile && rel == "sub/tex_02.png",
+                "absolute gameDir/data/avatar/dtskins/sub/tex_02.png");
+
+    // Rejected traversal & malformed paths
+    static constexpr const char* kBadPaths[] = {
+        "avatar/dtskins/../dirttown.exe",
+        "avatar/dtskins/sub/../../secret.txt",
+        "data/avatar/dtskins/../avatar.toml",
+        "avatar/dtskins/C:evil.png",
+        "avatar/dtskins/foo:bar.png",
+        "avatar/dtskins/sub\\evil.png",
+        "avatar/dtskins/\\evil.png",
+        "avatar/dtskins/",
+        "avatar/dtskins/.",
+        "avatar/dtskins/..",
+        "avatar/dtskins//double.png",
+        "avatar/dtskins/trailing/",
+        "avatar/dtskins/bad*name.png",
+        "avatar/dtskins/bad?name.png",
+        "C:\\OtherDir\\data\\avatar/dtskins/head_01.skin",
+        "C:\\OtherDir\\data\\avatar.toml",
+        "avatar/flannel.skin",
+        "shop.toml"
+    };
+    for (const char* bad : kBadPaths) {
+        rel.clear();
+        const auto k = dtcs::ClassifyAssetPath(bad, gameDir, rel);
+        if (k != dtcs::VirtualAssetKind::None) {
+            std::fprintf(stderr, "FAIL: expected None for path '%s'\n", bad);
+            ++g_failures;
+            return false;
+        }
+    }
+
+    const std::wstring diskPath = dtcs::ResolveDtSkinDiskPath(L"G:\\Steam\\steamapps\\common\\Dirt Town", "sub/tex_02.png");
+    EXPECT_TRUE(diskPath == L"G:\\Steam\\steamapps\\common\\Dirt Town\\character_skins\\sub\\tex_02.png",
+                "ResolveDtSkinDiskPath output");
+    EXPECT_TRUE(dtcs::ResolveDtSkinDiskPath(L"G:\\Steam\\steamapps\\common\\Dirt Town", "../escape.png").empty(),
+                "ResolveDtSkinDiskPath rejects traversal");
+
+    std::printf("PASS: Test 3 (Virtual asset path classification & traversal security)\n");
+    return true;
+}
+
+// Test 4: character_skins_config.toml atomic save/load round-trip & outfit resolution
+bool Test4_ConfigRoundTripAndResolution() {
+    wchar_t tempRoot[MAX_PATH]{};
+    const DWORD n = GetTempPathW(MAX_PATH, tempRoot);
+    EXPECT_TRUE(n > 0 && n < MAX_PATH, "GetTempPathW");
+
+    const std::wstring testDir = std::wstring(tempRoot) + L"dtcs_test_" + std::to_wstring(GetCurrentProcessId());
+    CreateDirectoryW(testDir.c_str(), nullptr);
+    const std::wstring cfgPath = testDir + L"\\character_skins_config.toml";
+    const std::wstring tmpPath = cfgPath + L".tmp";
+    TempDirCleanup cleanup{ testDir, { cfgPath, tmpPath } };
+
+    dtcs::Config orig{};
+    orig.selected_skin = "site_foreman";
+    orig.language = "ru";
+    orig.toggle_key = "F9";
+    orig.show_startup_toast = false;
+    orig.show_change_toast = true;
+
+    std::string err;
+    EXPECT_TRUE(dtcs::SaveConfigToDir(testDir, orig, &err), "SaveConfigToDir atomic write");
+    EXPECT_TRUE(GetFileAttributesW(tmpPath.c_str()) == INVALID_FILE_ATTRIBUTES, ".tmp file cleaned up after rename");
+
+    dtcs::Config loaded{};
+    EXPECT_TRUE(dtcs::LoadConfigFromDir(testDir, loaded, &err), "LoadConfigFromDir");
+    EXPECT_TRUE(loaded.loaded_from_file, "loaded_from_file flag");
+    EXPECT_TRUE(loaded.selected_skin == "site_foreman", "selected_skin round-trip");
+    EXPECT_TRUE(loaded.language == "ru", "language round-trip");
+    EXPECT_TRUE(dtcs::ShouldUseRussian(loaded), "ShouldUseRussian(ru)");
+    EXPECT_TRUE(loaded.toggle_key == "F9", "toggle_key round-trip");
+    EXPECT_EQ_U64(dtcs::ToggleKeyToVk(loaded.toggle_key), 0x78ULL, "F9 VK code");
+    EXPECT_TRUE(!loaded.show_startup_toast, "show_startup_toast round-trip");
+    EXPECT_TRUE(loaded.show_change_toast, "show_change_toast round-trip");
+
+    // Outfit index resolution across vanilla_0..3, custom skin id, numeric indices, and invalid fallback
+    dtcs::SkinsCatalog cat{};
+    EXPECT_TRUE(dtcs::ParseSkinsCatalogToml(
+        "version = \"1.0.0\"\n"
+        "[[skin]]\nid = \"site_foreman\"\nname_en = \"Site Foreman\"\n"
+        "[[skin]]\nid = \"arctic_scout\"\nname_en = \"Arctic Scout\"\n",
+        cat
+    ), "parse mini catalog");
+
+    EXPECT_EQ_U64(dtcs::ResolveSelectedOutfitIndex(loaded, cat), 4ULL, "site_foreman -> index 4");
+    loaded.selected_skin = "arctic_scout";
+    EXPECT_EQ_U64(dtcs::ResolveSelectedOutfitIndex(loaded, cat), 5ULL, "arctic_scout -> index 5");
+    loaded.selected_skin = "vanilla_3";
+    EXPECT_EQ_U64(dtcs::ResolveSelectedOutfitIndex(loaded, cat), 3ULL, "vanilla_3 -> index 3");
+    loaded.selected_skin = "5";
+    EXPECT_EQ_U64(dtcs::ResolveSelectedOutfitIndex(loaded, cat), 5ULL, "numeric '5' -> index 5");
+    loaded.selected_skin = "999";
+    EXPECT_EQ_U64(dtcs::ResolveSelectedOutfitIndex(loaded, cat), 5ULL, "numeric '999' clamped to totalOutfits-1");
+    loaded.selected_skin = "nonexistent_skin";
+    EXPECT_EQ_U64(dtcs::ResolveSelectedOutfitIndex(loaded, cat), 0ULL, "unknown id falls back to vanilla 0");
+
+    EXPECT_TRUE(dtcs::OutfitIndexToSkinId(0, cat) == "vanilla_0", "index 0 -> vanilla_0");
+    EXPECT_TRUE(dtcs::OutfitIndexToSkinId(3, cat) == "vanilla_3", "index 3 -> vanilla_3");
+    EXPECT_TRUE(dtcs::OutfitIndexToSkinId(4, cat) == "site_foreman", "index 4 -> site_foreman");
+    EXPECT_TRUE(dtcs::OutfitIndexToSkinId(5, cat) == "arctic_scout", "index 5 -> arctic_scout");
+
+    // Normalization of invalid keys/languages
+    EXPECT_TRUE(dtcs::NormalizeLanguage("DE") == "auto", "invalid language normalizes to auto");
+    EXPECT_TRUE(dtcs::NormalizeToggleKey("F12") == "F8", "invalid toggle_key normalizes to F8");
+    EXPECT_TRUE(dtcs::NormalizeToggleKey("f10") == "F10", "lowercase f10 normalizes to F10");
+
+    std::printf("PASS: Test 4 (character_skins_config.toml atomic round-trip & outfit resolution)\n");
+    return true;
+}
+
+// Test 5: AOB Scanner (synthetic PE + synthetic hud_overlay E9 trampoline + live dirttown.exe when present)
+bool Test5_AobVerificationAndE9Compat(const std::wstring& exePath) {
+    // 5a. Synthetic PE header rejection checks
+    {
+        dtcs::ResolvedTargets bad{};
+        std::string diag;
+        EXPECT_TRUE(!dtcs::ResolveTargetsFromModule(0, bad, &diag), "null moduleBase must fail");
+
+        std::vector<uint8_t> synth(0x4000, 0);
+        const uintptr_t synthBase = reinterpret_cast<uintptr_t>(synth.data());
+        auto* sDos = reinterpret_cast<IMAGE_DOS_HEADER*>(synth.data());
+        sDos->e_magic = IMAGE_DOS_SIGNATURE;
+        sDos->e_lfanew = 0x80;
+        auto* sNt = reinterpret_cast<IMAGE_NT_HEADERS64*>(synth.data() + 0x80);
+        sNt->Signature = IMAGE_NT_SIGNATURE;
+        sNt->FileHeader.NumberOfSections = 1;
+        sNt->FileHeader.SizeOfOptionalHeader = sizeof(IMAGE_OPTIONAL_HEADER64);
+        sNt->OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+        sNt->OptionalHeader.SizeOfImage = 0x2000;
+        auto* sSec = IMAGE_FIRST_SECTION(sNt);
+        std::memcpy(sSec[0].Name, ".text", 5);
+        sSec[0].VirtualAddress = 0x1000;
+        sSec[0].Misc.VirtualSize = 0x3000; // exceeds SizeOfImage
+        EXPECT_TRUE(!dtcs::ResolveTargetsFromModule(synthBase, bad, &diag), ".text exceeding SizeOfImage must fail");
+    }
+
+    // 5b. Synthetic hud_overlay E9 trampoline test (runs ALWAYS, even in CI without dirttown.exe!)
+    {
+        dtcs::ResolvedTargets uiOut{};
+        std::string uiDiag;
+        EXPECT_TRUE(!dtcs::ResolveUiTargetsFromText(nullptr, 0, 0x140001000ULL, uiOut, &uiDiag),
+                    "null UI buffer must fail");
+
+        std::vector<uint8_t> synthText(0x2000, 0xCCu);
+        auto writeBytes = [&](size_t off, const std::vector<uint8_t>& bytes) {
+            std::memcpy(synthText.data() + off, bytes.data(), bytes.size());
+        };
+
+        // hud_overlay at +0x100: 16-byte prologue + body anchor at +0x152
+        constexpr size_t kHudOff = 0x100;
+        writeBytes(kHudOff, {
+            0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+            0x55, 0x57, 0x56, 0x53, 0x48, 0x81, 0xEC, 0x98
+        });
+        writeBytes(kHudOff + 0x52, {
+            0xC5, 0x78, 0x11, 0xAC, 0x24, 0x60, 0x03, 0x00, 0x00,
+            0xC5, 0x78, 0x11, 0xB4, 0x24, 0x70, 0x03, 0x00, 0x00,
+            0xC5, 0x78, 0x11, 0xBC, 0x24, 0x80, 0x03, 0x00, 0x00,
+            0x48, 0x89, 0xCB
+        });
+        // show_toast + 17 ImGui 1.92.9 patterns spaced cleanly inside synthText
+        writeBytes(0x200, { 0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x81,0xEC,0xB8,0x00,0x00,0x00,0x48,0x89,0xCE,0x48,0x8B,0x0A,0x48,0x89,0xD0 });
+        writeBytes(0x300, {
+            0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x81,0xEC,0xF8,0x01,0x00,0x00,
+            0x0F,0x11,0xB4,0x24,0x50,0x01,0x00,0x00, 0x0F,0x11,0xBC,0x24,0x60,0x01,0x00,0x00,
+            0x44,0x0F,0x11,0x84,0x24,0x70,0x01,0x00,0x00, 0x44,0x0F,0x11,0x8C,0x24,0x80,0x01,0x00,0x00,
+            0x44,0x0F,0x11,0x94,0x24,0x90,0x01,0x00,0x00, 0x44,0x0F,0x11,0x9C,0x24,0xA0,0x01,0x00,0x00,
+            0x44,0x0F,0x11,0xA4,0x24,0xB0,0x01,0x00,0x00, 0x44,0x0F,0x11,0xAC,0x24,0xC0,0x01,0x00,0x00,
+            0x44,0x0F,0x11,0xB4,0x24,0xD0,0x01,0x00,0x00, 0x44,0x0F,0x11,0xBC,0x24,0xE0,0x01,0x00,0x00,
+            0x48,0x8B,0x35,0x11,0x22,0x33,0x44
+        });
+        writeBytes(0x400, { 0x57,0x56,0x53,0x48,0x83,0xEC,0x30,0x48,0x8B,0x1D,0x01,0x02,0x03,0x04,0x48,0x63,0xB3,0xF0,0x15,0x00,0x00 });
+        writeBytes(0x480, { 0x41,0x57,0x41,0x56,0x57,0x56,0x53,0x48,0x81,0xEC,0x90,0x00,0x00,0x00,0x48,0x8B,0x05,0x01,0x02,0x03,0x04,0x45,0x31,0xD2,0x48,0x8B,0x18,0x4C,0x8B,0x8B,0x20,0x16,0x00,0x00,0x48,0x89,0xCE,0x41,0xC6,0x81,0x0B,0x01,0x00,0x00,0x01 });
+        writeBytes(0x500, { 0x48,0x8B,0x15,0x01,0x02,0x03,0x04,0x48,0x8B,0x82,0x20,0x16,0x00,0x00,0x80,0xB8,0x0E,0x01,0x00,0x00,0x00,0x0F,0x85,0x11,0x22,0x33,0x44,0x66,0x0F,0xEF,0xD2,0xF3,0x0F,0x10,0x98,0x64,0x01,0x00,0x00 });
+        writeBytes(0x580, { 0x56,0x53,0x48,0x83,0xEC,0x48,0x48,0x89,0xD3,0x48,0x8D,0x74,0x24,0x70,0x48,0x89,0xCA });
+        writeBytes(0x600, { 0x41,0x56,0x57,0x56,0x53,0x48,0x83,0xEC,0x58,0x4C,0x8B,0x0D,0x01,0x02,0x03,0x04,0x48,0x63,0xD9 });
+        writeBytes(0x680, { 0x48,0x83,0xEC,0x38,0x4C,0x8B,0x05,0x01,0x02,0x03,0x04,0x45,0x8B,0x90,0x10,0x21,0x00,0x00 });
+        writeBytes(0x700, { 0x48,0x8B,0x05,0x01,0x02,0x03,0x04,0x48,0x8B,0x09,0x83,0x88,0x58,0x20,0x00,0x00,0x01 });
+        writeBytes(0x780, { 0x48,0x8B,0x05,0x01,0x02,0x03,0x04,0x48,0x8B,0x09,0x83,0x88,0x58,0x20,0x00,0x00,0x02,0x48,0x89,0x88,0x7C,0x20,0x00,0x00,0xB9,0x01,0x00,0x00,0x00 });
+        writeBytes(0x800, { 0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x83,0xEC,0x40,0x48,0x8B,0x05,0x01,0x02,0x03,0x04,0x48,0x8B,0xB0,0x20,0x16,0x00,0x00,0x48,0x8B,0x86,0x50,0x01,0x00,0x00,0xC6,0x86,0x0B,0x01,0x00,0x00,0x01,0x48,0x89,0xD7,0x48,0x63,0x96,0x48,0x01,0x00,0x00 });
+        writeBytes(0x880, { 0x57,0x56,0x53,0x48,0x81,0xEC,0xA0,0x00,0x00,0x00,0x0F,0x11,0x74,0x24,0x60,0x0F,0x11,0x7C,0x24,0x70,0x44,0x0F,0x11,0x84,0x24,0x80,0x00,0x00,0x00 });
+        writeBytes(0x900, { 0x57,0x56,0x53,0x48,0x83,0xEC,0x20,0x48,0x8B,0x35,0x01,0x02,0x03,0x04,0x48,0x8B,0xBE,0x20,0x16,0x00,0x00 });
+        writeBytes(0x980, { 0x56,0x53,0x48,0x83,0xEC,0x38,0x48,0x89,0x54,0x24,0x58,0x48,0x89,0xCB,0x48,0x8D,0x74,0x24,0x58 });
+        constexpr size_t kPushIdOff = 0xA00;
+        writeBytes(kPushIdOff, {
+            0x57, 0x56, 0x53, 0x48, 0x83, 0xEC, 0x30,
+            0x48, 0x8B, 0x05, 0x01, 0x02, 0x03, 0x04,
+            0x48, 0x8B, 0x98, 0x20, 0x16, 0x00, 0x00,
+            0x48, 0x63, 0x93, 0x48, 0x01, 0x00, 0x00,
+            0x48, 0x8B, 0x83, 0x50, 0x01, 0x00, 0x00,
+            0x44, 0x8B, 0x44, 0x90, 0xFC,
+            0x48, 0x89, 0xD6,
+            0x31, 0xD2,
+            0x48, 0x89, 0xCF,
+            0xE8, 0x11, 0x22, 0x33, 0x44,
+            0x41, 0x89, 0xC2
+        });
+        writeBytes(0xA80, { 0x48,0x8B,0x05,0x01,0x02,0x03,0x04,0x48,0x8B,0x90,0x20,0x16,0x00,0x00,0x8B,0x82,0x48,0x01,0x00,0x00,0x83,0xF8,0x01,0x7E,0x0F });
+        writeBytes(0xB00, { 0x48,0x8B,0x05,0x01,0x02,0x03,0x04,0x48,0x83,0xC0,0x30,0xC3,0x0F,0x1F,0x40,0x00 });
+        writeBytes(0xB80, { 0x48,0x83,0xEC,0x48,0x4C,0x8B,0x0D,0x01,0x02,0x03,0x04,0x45,0x84,0xC0,0x74,0x43,0x48,0x85,0xD2,0x0F,0x84,0xB7,0x00,0x00 });
+
+        constexpr uintptr_t kSynthVA = 0x140001000ULL;
+        EXPECT_TRUE(dtcs::ResolveUiTargetsFromText(synthText.data(), synthText.size(), kSynthVA, uiOut, &uiDiag),
+                    "synthetic unmodified UI resolution must succeed");
+        EXPECT_TRUE(uiOut.ui_targets_resolved && !uiOut.hud_overlay_already_hooked && !uiOut.imgui_push_id_str_already_hooked,
+                    "synthetic unmodified hud_overlay + imgui_push_id_str flags");
+        EXPECT_EQ_U64(uiOut.hud_overlay, kSynthVA + kHudOff, "synthetic hud_overlay VA");
+        EXPECT_EQ_U64(uiOut.imgui_push_id_str, kSynthVA + kPushIdOff, "synthetic imgui_push_id_str VA");
+
+        // Patch bytes [0..4] on BOTH hud_overlay AND imgui_push_id_str with 5-byte E9 JMP trampolines
+        // (simulating VERSION.dll Mod Economy loaded before dxgi.dll UI scan)
+        synthText[kHudOff + 0] = 0xE9u;
+        synthText[kHudOff + 1] = 0xDEu;
+        synthText[kHudOff + 2] = 0xADu;
+        synthText[kHudOff + 3] = 0xBEu;
+        synthText[kHudOff + 4] = 0xEFu;
+        synthText[kPushIdOff + 0] = 0xE9u;
+        synthText[kPushIdOff + 1] = 0x55u;
+        synthText[kPushIdOff + 2] = 0x66u;
+        synthText[kPushIdOff + 3] = 0x77u;
+        synthText[kPushIdOff + 4] = 0x88u;
+        EXPECT_TRUE(dtcs::ResolveUiTargetsFromText(synthText.data(), synthText.size(), kSynthVA, uiOut, &uiDiag),
+                    "synthetic E9-patched hud_overlay + imgui_push_id_str must succeed");
+        EXPECT_TRUE(uiOut.ui_targets_resolved && uiOut.hud_overlay_already_hooked && uiOut.imgui_push_id_str_already_hooked,
+                    "synthetic E9-patched flags must both be true");
+        EXPECT_EQ_U64(uiOut.hud_overlay, kSynthVA + kHudOff, "synthetic E9 hud_overlay VA");
+        EXPECT_EQ_U64(uiOut.imgui_push_id_str, kSynthVA + kPushIdOff, "synthetic E9 imgui_push_id_str VA");
+
+        // Corrupt byte [5] of imgui_push_id_str (outside 5-byte trampoline) -> must reject
+        synthText[kPushIdOff + 5] ^= 0xFFu;
+        EXPECT_TRUE(!dtcs::ResolveUiTargetsFromText(synthText.data(), synthText.size(), kSynthVA, uiOut, &uiDiag),
+                    "synthetic corrupted imgui_push_id_str prologue[5] must fail");
+        EXPECT_TRUE(!uiOut.ui_targets_resolved && uiOut.imgui_push_id_str == 0,
+                    "synthetic push_id failure clears UI targets");
+        synthText[kPushIdOff + 5] ^= 0xFFu;
+
+        // Corrupt byte [5] of hud_overlay (outside 5-byte trampoline) -> must reject
+        synthText[kHudOff + 5] ^= 0xFFu;
+        EXPECT_TRUE(!dtcs::ResolveUiTargetsFromText(synthText.data(), synthText.size(), kSynthVA, uiOut, &uiDiag),
+                    "synthetic corrupted hud_overlay prologue[5] must fail");
+        EXPECT_TRUE(!uiOut.ui_targets_resolved && uiOut.hud_overlay == 0, "synthetic hud failure clears UI targets");
+    }
+
+    if (exePath == L"--skip-game-exe") {
+        std::printf("PASS: Test 5 (synthetic PE + hud_overlay 0xE9 trampoline passed; live dirttown.exe skipped via --skip-game-exe)\n");
+        return true;
+    }
+
+    std::vector<uint8_t> exeBytes;
+    if (!ReadWholeFile(exePath, exeBytes)) {
+        wchar_t ciEnv[16]{};
+        const DWORD ciLen = GetEnvironmentVariableW(L"CI", ciEnv, 16);
+        if (ciLen > 0 && ciLen < 16) {
+            std::printf("PASS: Test 5 (synthetic PE + hud_overlay 0xE9 trampoline passed; live dirttown.exe not present in CI)\n");
+            return true;
+        }
+        std::fprintf(stderr, "FAIL: Could not read dirttown.exe at %ls\n", exePath.c_str());
+        ++g_failures;
+        return false;
+    }
+
+    EXPECT_TRUE(exeBytes.size() > sizeof(IMAGE_DOS_HEADER), "exe too small");
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(exeBytes.data());
+    EXPECT_TRUE(dos->e_magic == IMAGE_DOS_SIGNATURE, "exe DOS magic");
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(exeBytes.data() + dos->e_lfanew);
+    EXPECT_TRUE(nt->Signature == IMAGE_NT_SIGNATURE && nt->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC,
+                "exe PE64");
+
+    const IMAGE_SECTION_HEADER* sections = IMAGE_FIRST_SECTION(nt);
+    const IMAGE_SECTION_HEADER* textSec = nullptr;
+    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
+        char nameBuf[9]{};
+        std::memcpy(nameBuf, sections[i].Name, 8);
+        if (std::strcmp(nameBuf, ".text") == 0) {
+            textSec = &sections[i];
+            break;
+        }
+    }
+    EXPECT_TRUE(textSec != nullptr, ".text section found");
+
+    const size_t rawOff = static_cast<size_t>(textSec->PointerToRawData);
+    const size_t textSize = textSec->Misc.VirtualSize > 0
+        ? (std::min)(static_cast<size_t>(textSec->Misc.VirtualSize), static_cast<size_t>(textSec->SizeOfRawData))
+        : static_cast<size_t>(textSec->SizeOfRawData);
+    const uintptr_t imgBase = static_cast<uintptr_t>(nt->OptionalHeader.ImageBase);
+    const uintptr_t textVA = imgBase + static_cast<uintptr_t>(textSec->VirtualAddress);
+
+    // 5c. Full 26/26 target resolution on unmodified dirttown.exe
+    dtcs::ResolvedTargets t{};
+    std::string diag;
+    if (!dtcs::ResolveTargetsFromText(exeBytes.data() + rawOff, textSize, textVA, t, &diag)) {
+        std::fprintf(stderr, "FAIL: ResolveTargetsFromText failed: %s\n", diag.c_str());
+        ++g_failures;
+        return false;
+    }
+
+    // Core 7
+    EXPECT_TRUE(t.core_targets_resolved, "core_targets_resolved");
+    EXPECT_EQ_U64(t.read_asset           - imgBase, 0x1358d90ULL, "read_asset RVA");
+    EXPECT_EQ_U64(t.asset_exists         - imgBase, 0x1355f00ULL, "asset_exists RVA");
+    EXPECT_EQ_U64(t.emit_garments        - imgBase, 0x0ddf660ULL, "emit_garments RVA");
+    EXPECT_EQ_U64(t.g_local_outfit       - imgBase, 0x1fe0678ULL, "g_local_outfit RVA");
+    EXPECT_EQ_U64(t.game_operator_new    - imgBase, 0x1c974d0ULL, "game_operator_new RVA");
+    EXPECT_EQ_U64(t.std_string_dtor      - imgBase, 0x1c4e810ULL, "std_string_dtor RVA");
+    EXPECT_EQ_U64(t.game_operator_delete - imgBase, 0x1c97450ULL, "game_operator_delete RVA");
+
+    // Optional UI 19
+    EXPECT_TRUE(t.ui_targets_resolved, "ui_targets_resolved");
+    EXPECT_TRUE(!t.hud_overlay_already_hooked, "unmodified binary must have hud_overlay_already_hooked == false");
+    EXPECT_TRUE(!t.imgui_push_id_str_already_hooked, "unmodified binary must have imgui_push_id_str_already_hooked == false");
+    EXPECT_EQ_U64(t.hud_overlay                - imgBase, 0x1323dc0ULL, "hud_overlay RVA");
+    EXPECT_EQ_U64(t.show_toast                 - imgBase, 0x0cc3270ULL, "show_toast RVA");
+    EXPECT_EQ_U64(t.imgui_begin                - imgBase, 0x181a1d0ULL, "imgui_begin RVA");
+    EXPECT_EQ_U64(t.imgui_end                  - imgBase, 0x1826af0ULL, "imgui_end RVA");
+    EXPECT_EQ_U64(t.imgui_button               - imgBase, 0x1884f30ULL, "imgui_button RVA");
+    EXPECT_EQ_U64(t.imgui_same_line            - imgBase, 0x17f8780ULL, "imgui_same_line RVA");
+    EXPECT_EQ_U64(t.imgui_text_colored         - imgBase, 0x1882790ULL, "imgui_text_colored RVA");
+    EXPECT_EQ_U64(t.imgui_push_style_color_u32 - imgBase, 0x17e66a0ULL, "imgui_push_style_color_u32 RVA");
+    EXPECT_EQ_U64(t.imgui_pop_style_color      - imgBase, 0x18205a0ULL, "imgui_pop_style_color RVA");
+    EXPECT_EQ_U64(t.imgui_set_next_window_pos  - imgBase, 0x17f3210ULL, "imgui_set_next_window_pos RVA");
+    EXPECT_EQ_U64(t.imgui_set_next_window_size - imgBase, 0x17f3250ULL, "imgui_set_next_window_size RVA");
+    EXPECT_EQ_U64(t.imgui_begin_child          - imgBase, 0x1829d10ULL, "imgui_begin_child RVA");
+    EXPECT_EQ_U64(t.imgui_end_child            - imgBase, 0x1826f80ULL, "imgui_end_child RVA");
+    EXPECT_EQ_U64(t.imgui_is_item_hovered      - imgBase, 0x1822de0ULL, "imgui_is_item_hovered RVA");
+    EXPECT_EQ_U64(t.imgui_set_tooltip          - imgBase, 0x182a010ULL, "imgui_set_tooltip RVA");
+    EXPECT_EQ_U64(t.imgui_push_id_str          - imgBase, 0x18145b0ULL, "imgui_push_id_str RVA");
+    EXPECT_EQ_U64(t.imgui_pop_id               - imgBase, 0x1823a70ULL, "imgui_pop_id RVA");
+    EXPECT_EQ_U64(t.imgui_get_io               - imgBase, 0x17ef7a0ULL, "imgui_get_io RVA");
+    EXPECT_EQ_U64(t.imgui_calc_text_size       - imgBase, 0x17efd40ULL, "imgui_calc_text_size RVA");
+
+    // 5d. CRITICAL VERSION.dll (Mod Economy) compatibility test:
+    // Patch BOTH hud_overlay[0..4] AND imgui_push_id_str[0..4] with 5-byte E9 JMP trampolines
+    // and verify full 26/26 resolution STILL succeeds with exact RVAs!
+    {
+        std::vector<uint8_t> patchedText(exeBytes.data() + rawOff, exeBytes.data() + rawOff + textSize);
+        const size_t hudOff = static_cast<size_t>(t.hud_overlay - textVA);
+        const size_t pushIdOff = static_cast<size_t>(t.imgui_push_id_str - textVA);
+        EXPECT_TRUE(hudOff + 16 <= patchedText.size(), "hud_overlay prologue within .text");
+        EXPECT_TRUE(pushIdOff + 7 <= patchedText.size(), "imgui_push_id_str prologue within .text");
+
+        patchedText[hudOff + 0] = 0xE9u;
+        patchedText[hudOff + 1] = 0x11u;
+        patchedText[hudOff + 2] = 0x22u;
+        patchedText[hudOff + 3] = 0x33u;
+        patchedText[hudOff + 4] = 0x44u;
+
+        patchedText[pushIdOff + 0] = 0xE9u;
+        patchedText[pushIdOff + 1] = 0x55u;
+        patchedText[pushIdOff + 2] = 0x66u;
+        patchedText[pushIdOff + 3] = 0x77u;
+        patchedText[pushIdOff + 4] = 0x88u;
+
+        dtcs::ResolvedTargets e9Out{};
+        std::string e9Diag;
+        EXPECT_TRUE(dtcs::ResolveTargetsFromText(patchedText.data(), patchedText.size(), textVA, e9Out, &e9Diag),
+                    "ResolveTargetsFromText must succeed when hud_overlay + imgui_push_id_str have 0xE9 trampolines");
+        EXPECT_TRUE(e9Out.ui_targets_resolved, "ui_targets_resolved must stay true with dual 0xE9 trampolines");
+        EXPECT_TRUE(e9Out.hud_overlay_already_hooked, "hud_overlay_already_hooked must be true on 0xE9 prologue");
+        EXPECT_TRUE(e9Out.imgui_push_id_str_already_hooked, "imgui_push_id_str_already_hooked must be true on 0xE9 prologue");
+        EXPECT_EQ_U64(e9Out.hud_overlay, t.hud_overlay, "hud_overlay address must match with 0xE9 trampoline");
+        EXPECT_EQ_U64(e9Out.imgui_push_id_str, t.imgui_push_id_str, "imgui_push_id_str address must match with 0xE9 trampoline");
+
+        // Corrupting byte [5] of imgui_push_id_str MUST reject UI while keeping core 7 intact!
+        patchedText[pushIdOff + 5] ^= 0xFFu;
+        dtcs::ResolvedTargets badPushTail{};
+        std::string badPushDiag;
+        EXPECT_TRUE(dtcs::ResolveTargetsFromText(patchedText.data(), patchedText.size(), textVA, badPushTail, &badPushDiag),
+                    "core 7 must still succeed when imgui_push_id_str prologue[5] is corrupted");
+        EXPECT_TRUE(badPushTail.core_targets_resolved, "core 7 intact on imgui_push_id_str corruption");
+        EXPECT_TRUE(!badPushTail.ui_targets_resolved, "ui_targets_resolved must be false when push_id prologue[5] corrupted");
+        EXPECT_EQ_U64(badPushTail.imgui_push_id_str, 0ULL, "ui failure zeroes imgui_push_id_str");
+        patchedText[pushIdOff + 5] ^= 0xFFu;
+
+        // Corrupting byte [5] of hud_overlay (outside 5-byte trampoline) MUST reject UI while keeping core 7 intact!
+        patchedText[hudOff + 5] ^= 0xFFu;
+        dtcs::ResolvedTargets badTailOut{};
+        std::string badTailDiag;
+        EXPECT_TRUE(dtcs::ResolveTargetsFromText(patchedText.data(), patchedText.size(), textVA, badTailOut, &badTailDiag),
+                    "core 7 must still succeed when hud_overlay prologue[5] is corrupted");
+        EXPECT_TRUE(badTailOut.core_targets_resolved, "core 7 intact on hud_overlay corruption");
+        EXPECT_TRUE(!badTailOut.ui_targets_resolved, "ui_targets_resolved must be false when hud_overlay prologue[5] corrupted");
+        EXPECT_EQ_U64(badTailOut.hud_overlay, 0ULL, "ui failure zeroes hud_overlay");
+    }
+
+    // 5e. Independent UI graceful degradation test (break imgui_begin_child -> core 7 stay intact)
+    {
+        std::vector<uint8_t> brokenUi(exeBytes.data() + rawOff, exeBytes.data() + rawOff + textSize);
+        const size_t childOff = static_cast<size_t>(t.imgui_begin_child - textVA);
+        brokenUi[childOff] ^= 0xFFu;
+
+        dtcs::ResolvedTargets deg{};
+        std::string degDiag;
+        EXPECT_TRUE(dtcs::ResolveTargetsFromText(brokenUi.data(), brokenUi.size(), textVA, deg, &degDiag),
+                    "core 7 must survive ImGui signature miss");
+        EXPECT_TRUE(deg.core_targets_resolved, "core_targets_resolved intact");
+        EXPECT_EQ_U64(deg.read_asset, t.read_asset, "read_asset preserved");
+        EXPECT_EQ_U64(deg.g_local_outfit, t.g_local_outfit, "g_local_outfit preserved");
+        EXPECT_TRUE(!deg.ui_targets_resolved, "ui_targets_resolved false on ImGui miss");
+        EXPECT_EQ_U64(deg.imgui_begin, 0ULL, "imgui_begin zeroed on UI miss");
+    }
+
+    // 5f. Uniqueness guard: duplicated .text buffer MUST fail with "ambiguous"
+    {
+        std::vector<uint8_t> dupBuf(textSize * 2);
+        std::memcpy(dupBuf.data(), exeBytes.data() + rawOff, textSize);
+        std::memcpy(dupBuf.data() + textSize, exeBytes.data() + rawOff, textSize);
+        dtcs::ResolvedTargets dupOut{};
+        std::string dupDiag;
+        EXPECT_TRUE(!dtcs::ResolveTargetsFromText(dupBuf.data(), dupBuf.size(), textVA, dupOut, &dupDiag),
+                    "duplicated .text must fail uniqueness check");
+        EXPECT_TRUE(dupDiag.find("ambiguous") != std::string::npos, "diagnostic mentions ambiguous");
+    }
+
+    // 5g. ResolveTargetsFromModule bounds check on g_local_outfit (.bss inside SizeOfImage)
+    {
+        const size_t textRva = static_cast<size_t>(textSec->VirtualAddress);
+        const size_t mappedTextSize = (std::max)(textSize, static_cast<size_t>(textSec->Misc.VirtualSize));
+        const size_t headerBytes = (std::min)(static_cast<size_t>(nt->OptionalHeader.SizeOfHeaders), exeBytes.size());
+        std::vector<uint8_t> mapped(textRva + mappedTextSize, 0);
+        std::memcpy(mapped.data(), exeBytes.data(), headerBytes);
+        std::memcpy(mapped.data() + textRva, exeBytes.data() + rawOff, textSize);
+
+        auto* mDos = reinterpret_cast<IMAGE_DOS_HEADER*>(mapped.data());
+        auto* mNt = reinterpret_cast<IMAGE_NT_HEADERS64*>(mapped.data() + mDos->e_lfanew);
+        const uintptr_t mappedBase = reinterpret_cast<uintptr_t>(mapped.data());
+        const DWORD realSizeOfImage = mNt->OptionalHeader.SizeOfImage;
+
+        // Shrink SizeOfImage to exclude .bss (g_local_outfit) -> must reject
+        mNt->OptionalHeader.SizeOfImage = static_cast<DWORD>(textRva + mappedTextSize);
+        dtcs::ResolvedTargets outSmall{};
+        std::string smallDiag;
+        EXPECT_TRUE(!dtcs::ResolveTargetsFromModule(mappedBase, outSmall, &smallDiag),
+                    "ResolveTargetsFromModule must reject g_local_outfit outside SizeOfImage");
+        EXPECT_EQ_U64(outSmall.g_local_outfit, 0ULL, "cleared g_local_outfit on bounds failure");
+
+        // Restore real SizeOfImage -> must resolve all 26 targets
+        mNt->OptionalHeader.SizeOfImage = realSizeOfImage;
+        dtcs::ResolvedTargets outOk{};
+        std::string okDiag;
+        EXPECT_TRUE(dtcs::ResolveTargetsFromModule(mappedBase, outOk, &okDiag),
+                    "ResolveTargetsFromModule succeeds with real SizeOfImage");
+        EXPECT_EQ_U64(outOk.g_local_outfit - mappedBase, 0x1fe0678ULL, "mapped g_local_outfit RVA");
+        EXPECT_TRUE(outOk.ui_targets_resolved, "mapped ui_targets_resolved");
+    }
+
+    std::printf("PASS: Test 5 (AOB 26/26 verified on dirttown.exe + hud_overlay 0xE9 VERSION.dll compat + degradation + uniqueness)\n");
+    return true;
+}
+
+// Test 6: PE verification of built dxgi.dll (strictly KERNEL32.dll-only + all 20 @1..@20 forwarders)
+bool Test6_DxgiDllPeVerification(const std::wstring& dllPath) {
+    static constexpr const char* kExpectedExports[20] = {
+        "ApplyCompatResolutionQuirking",      // @1
+        "CompatString",                       // @2
+        "CompatValue",                        // @3
+        "DXGIDumpJournal",                    // @4
+        "PIXBeginCapture",                    // @5
+        "PIXEndCapture",                      // @6
+        "PIXGetCaptureState",                 // @7
+        "SetAppCompatStringPointer",          // @8
+        "UpdateHMDEmulationStatus",           // @9
+        "CreateDXGIFactory",                  // @10
+        "CreateDXGIFactory1",                 // @11
+        "CreateDXGIFactory2",                 // @12
+        "DXGID3D10CreateDevice",              // @13
+        "DXGID3D10CreateLayeredDevice",       // @14
+        "DXGID3D10GetLayeredDeviceSize",      // @15
+        "DXGID3D10RegisterLayers",            // @16
+        "DXGIDeclareAdapterRemovalSupport",   // @17
+        "DXGIDisableVBlankVirtualization",    // @18
+        "DXGIGetDebugInterface1",             // @19
+        "DXGIReportAdapterConfiguration"      // @20
+    };
+
+    std::vector<uint8_t> img;
+    if (!ReadWholeFile(dllPath, img)) {
+        std::fprintf(stderr, "FAIL: Could not read dxgi.dll at %ls\n", dllPath.c_str());
+        ++g_failures;
+        return false;
+    }
+
+    EXPECT_TRUE(img.size() > sizeof(IMAGE_DOS_HEADER), "dll too small");
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(img.data());
+    EXPECT_TRUE(dos->e_magic == IMAGE_DOS_SIGNATURE, "dll DOS magic");
+    const size_t ntOff = static_cast<size_t>(dos->e_lfanew);
+    EXPECT_TRUE(ntOff <= img.size() && sizeof(IMAGE_NT_HEADERS64) <= img.size() - ntOff, "dll NT bounds");
+
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(img.data() + ntOff);
+    EXPECT_TRUE(nt->Signature == IMAGE_NT_SIGNATURE && nt->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC,
+                "dll PE64");
+    const IMAGE_SECTION_HEADER* sections = IMAGE_FIRST_SECTION(nt);
+
+    // 1. Strictly KERNEL32.dll-only static imports
+    const IMAGE_DATA_DIRECTORY& impDir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    EXPECT_TRUE(impDir.VirtualAddress != 0 && impDir.Size >= sizeof(IMAGE_IMPORT_DESCRIPTOR),
+                "missing import directory");
+
+    size_t impOff = 0;
+    EXPECT_TRUE(RvaToFileOffset(nt, sections, impDir.VirtualAddress, img.size(), impOff), "import dir RVA");
+    const size_t impEnd = (std::min)(img.size(), impOff + static_cast<size_t>(impDir.Size));
+    size_t importCount = 0;
+    for (size_t pos = impOff; pos + sizeof(IMAGE_IMPORT_DESCRIPTOR) <= impEnd; pos += sizeof(IMAGE_IMPORT_DESCRIPTOR)) {
+        IMAGE_IMPORT_DESCRIPTOR desc{};
+        std::memcpy(&desc, img.data() + pos, sizeof(desc));
+        if (desc.Name == 0 && desc.FirstThunk == 0 && desc.OriginalFirstThunk == 0) {
+            break;
+        }
+        std::string dllName;
+        EXPECT_TRUE(ReadCStringAtRva(img, nt, sections, desc.Name, dllName), "read imported DLL name");
+        if (_stricmp(dllName.c_str(), "KERNEL32.dll") != 0) {
+            std::fprintf(stderr, "FAIL: Forbidden non-KERNEL32 import in dxgi.dll: %s\n", dllName.c_str());
+            ++g_failures;
+            return false;
+        }
+        ++importCount;
+    }
+    EXPECT_EQ_U64(importCount, 1ULL, "expected strictly 1 imported DLL (KERNEL32.dll)");
+
+    const IMAGE_DATA_DIRECTORY& delayDir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT];
+    EXPECT_EQ_U64(delayDir.Size, 0ULL, "delay-load import directory must be empty");
+
+    // 2. Verify all 20 forwarder exports @1..@20 -> C:\Windows\System32\dxgi.<name>
+    const IMAGE_DATA_DIRECTORY& expDir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+    EXPECT_TRUE(expDir.VirtualAddress != 0 && expDir.Size >= sizeof(IMAGE_EXPORT_DIRECTORY),
+                "missing export directory");
+    const uint64_t expDirStart = static_cast<uint64_t>(expDir.VirtualAddress);
+    const uint64_t expDirEnd = expDirStart + static_cast<uint64_t>(expDir.Size);
+
+    size_t expOff = 0;
+    EXPECT_TRUE(RvaToFileOffset(nt, sections, expDir.VirtualAddress, img.size(), expOff), "export dir RVA");
+    IMAGE_EXPORT_DIRECTORY ed{};
+    std::memcpy(&ed, img.data() + expOff, sizeof(ed));
+    EXPECT_EQ_U64(ed.Base, 1ULL, "export ordinal base == 1");
+    EXPECT_EQ_U64(ed.NumberOfFunctions, 20ULL, "export NumberOfFunctions == 20");
+    EXPECT_EQ_U64(ed.NumberOfNames, 20ULL, "export NumberOfNames == 20");
+
+    size_t funcsOff = 0, namesOff = 0, ordsOff = 0;
+    EXPECT_TRUE(RvaToFileOffset(nt, sections, ed.AddressOfFunctions, img.size(), funcsOff), "AddressOfFunctions");
+    EXPECT_TRUE(RvaToFileOffset(nt, sections, ed.AddressOfNames, img.size(), namesOff), "AddressOfNames");
+    EXPECT_TRUE(RvaToFileOffset(nt, sections, ed.AddressOfNameOrdinals, img.size(), ordsOff), "AddressOfNameOrdinals");
+
+    bool seen[20]{};
+    for (DWORD i = 0; i < ed.NumberOfNames; ++i) {
+        DWORD nameRva = 0;
+        WORD ordIdx = 0;
+        std::memcpy(&nameRva, img.data() + namesOff + static_cast<size_t>(i) * sizeof(DWORD), sizeof(DWORD));
+        std::memcpy(&ordIdx, img.data() + ordsOff + static_cast<size_t>(i) * sizeof(WORD), sizeof(WORD));
+        EXPECT_TRUE(ordIdx < ed.NumberOfFunctions, "ordinal index bounds");
+
+        DWORD funcRva = 0;
+        std::memcpy(&funcRva, img.data() + funcsOff + static_cast<size_t>(ordIdx) * sizeof(DWORD), sizeof(DWORD));
+        EXPECT_TRUE(static_cast<uint64_t>(funcRva) >= expDirStart && static_cast<uint64_t>(funcRva) < expDirEnd,
+                    "export must be a PE forwarder");
+
+        std::string expName;
+        std::string forwardTarget;
+        EXPECT_TRUE(ReadCStringAtRva(img, nt, sections, nameRva, expName), "read export name");
+        EXPECT_TRUE(ReadCStringAtRva(img, nt, sections, funcRva, forwardTarget), "read forwarder string");
+
+        const DWORD actualOrd = ed.Base + static_cast<DWORD>(ordIdx);
+        EXPECT_TRUE(actualOrd >= 1 && actualOrd <= 20, "ordinal 1..20");
+        const size_t expectedIdx = static_cast<size_t>(actualOrd - 1);
+        EXPECT_TRUE(expName == kExpectedExports[expectedIdx], "export name/ordinal mismatch");
+
+        const std::string expectedForward = std::string("C:\\Windows\\System32\\dxgi.") + expName;
+        if (_stricmp(forwardTarget.c_str(), expectedForward.c_str()) != 0) {
+            std::fprintf(stderr, "FAIL: Export %s forwards to '%s', expected '%s'\n",
+                         expName.c_str(), forwardTarget.c_str(), expectedForward.c_str());
+            ++g_failures;
+            return false;
+        }
+        seen[expectedIdx] = true;
+    }
+
+    for (size_t i = 0; i < 20; ++i) {
+        EXPECT_TRUE(seen[i], "missing one of the 20 dxgi.dll exports");
+    }
+
+    // 3. Passive runtime proxy check: LoadLibraryW in non-dirttown.exe resolves all 20 exports cleanly
+    HMODULE mod = LoadLibraryW(dllPath.c_str());
+    EXPECT_TRUE(mod != nullptr, "LoadLibraryW(dxgi.dll) failed");
+    for (size_t i = 0; i < 20; ++i) {
+        FARPROC p = GetProcAddress(mod, kExpectedExports[i]);
+        if (!p) {
+            std::fprintf(stderr, "FAIL: GetProcAddress(%s) returned NULL\n", kExpectedExports[i]);
+            FreeLibrary(mod);
+            ++g_failures;
+            return false;
+        }
+    }
+    FreeLibrary(mod);
+
+    std::printf("PASS: Test 6 (dxgi.dll strictly KERNEL32.dll-only + all 20 @1..@20 forwarders verified)\n");
+    return true;
+}
+
+} // namespace
+
+int wmain(int argc, wchar_t** argv) {
+    SetConsoleOutputCP(CP_UTF8);
+
+    std::wstring dllPath;
+    std::wstring exePath = L"G:\\Steam\\steamapps\\common\\Dirt Town\\dirttown.exe";
+
+    if (argc >= 2 && argv[1] && argv[1][0] != L'\0') {
+        dllPath = argv[1];
+    }
+    if (argc >= 3 && argv[2] && argv[2][0] != L'\0') {
+        exePath = argv[2];
+    }
+
+    Test1_SkinsCatalogParsing();
+    Test2_AvatarTomlInjectionAndEscaping();
+    Test3_VirtualAssetPathSecurity();
+    Test4_ConfigRoundTripAndResolution();
+    Test5_AobVerificationAndE9Compat(exePath);
+
+    if (!dllPath.empty()) {
+        Test6_DxgiDllPeVerification(dllPath);
+    } else {
+        std::printf("SKIP: Test 6 (pass path to dxgi.dll as argv[1] to verify PE imports/exports)\n");
+    }
+
+    if (g_failures > 0) {
+        std::fprintf(stderr, "\nTOTAL FAILURES: %d\n", g_failures);
+        return 1;
+    }
+
+    std::printf("\nALL TESTS PASSED\n");
+    return 0;
+}

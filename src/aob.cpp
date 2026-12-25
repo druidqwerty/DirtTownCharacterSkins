@@ -1,0 +1,842 @@
+#include "aob.h"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+
+#include <algorithm>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+#include <string>
+
+namespace dtcs {
+namespace {
+
+constexpr int16_t W = -1; // wildcard byte
+
+void SetDiag(std::string* diagOut, const char* msg) {
+    if (diagOut && msg) {
+        *diagOut = msg;
+    }
+}
+
+void SetDiagFmt(std::string* diagOut, const char* fmt, ...) {
+    if (!diagOut || !fmt) {
+        return;
+    }
+    char buf[512]{};
+    va_list args;
+    va_start(args, fmt);
+    _vsnprintf_s(buf, sizeof(buf), _TRUNCATE, fmt, args);
+    va_end(args);
+    *diagOut = buf;
+}
+
+bool MatchPatternAt(const uint8_t* buf, size_t offset, const int16_t* pat, size_t patLen) {
+    for (size_t i = 0; i < patLen; ++i) {
+        const int16_t expected = pat[i];
+        if (expected >= 0 && buf[offset + i] != static_cast<uint8_t>(expected)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+template <size_t N>
+bool FindUniqueInRange(
+    const uint8_t* buf,
+    size_t bufSize,
+    size_t rangeStart,
+    size_t rangeEnd,
+    const int16_t (&pat)[N],
+    const char* name,
+    size_t& outOffset,
+    std::string* diagOut
+) {
+    if (!buf || rangeStart > rangeEnd || rangeEnd > bufSize) {
+        SetDiagFmt(diagOut, "%s: invalid scan range [0x%zx, 0x%zx) for size 0x%zx",
+                   name, rangeStart, rangeEnd, bufSize);
+        return false;
+    }
+    if (rangeEnd - rangeStart < N) {
+        SetDiagFmt(diagOut, "%s: scan window (0x%zx bytes) smaller than pattern (%zu bytes)",
+                   name, rangeEnd - rangeStart, N);
+        return false;
+    }
+
+    const size_t lastStart = rangeEnd - N;
+    size_t matchCount = 0;
+    size_t firstOff = 0;
+    size_t secondOff = 0;
+
+    if (pat[0] >= 0) {
+        const uint8_t leadByte = static_cast<uint8_t>(pat[0]);
+        size_t pos = rangeStart;
+        while (pos <= lastStart) {
+            const size_t avail = (lastStart - pos) + 1;
+            const void* hit = std::memchr(buf + pos, leadByte, avail);
+            if (!hit) {
+                break;
+            }
+            const size_t idx = static_cast<size_t>(static_cast<const uint8_t*>(hit) - buf);
+            if (MatchPatternAt(buf, idx, pat, N)) {
+                ++matchCount;
+                if (matchCount == 1) {
+                    firstOff = idx;
+                } else if (matchCount == 2) {
+                    secondOff = idx;
+                }
+            }
+            pos = idx + 1;
+        }
+    } else {
+        for (size_t idx = rangeStart; idx <= lastStart; ++idx) {
+            if (MatchPatternAt(buf, idx, pat, N)) {
+                ++matchCount;
+                if (matchCount == 1) {
+                    firstOff = idx;
+                } else if (matchCount == 2) {
+                    secondOff = idx;
+                }
+            }
+        }
+    }
+
+    if (matchCount == 0) {
+        SetDiagFmt(diagOut, "%s: pattern not found in [0x%zx, 0x%zx)", name, rangeStart, rangeEnd);
+        return false;
+    }
+    if (matchCount > 1) {
+        SetDiagFmt(diagOut, "%s: ambiguous pattern (%zu matches; first=+0x%zx, second=+0x%zx)",
+                   name, matchCount, firstOff, secondOff);
+        return false;
+    }
+
+    outOffset = firstOff;
+    return true;
+}
+
+bool MatchBytes(const uint8_t* buf, size_t bufSize, size_t offset, const uint8_t* expected, size_t len) {
+    if (offset > bufSize || len > bufSize - offset) {
+        return false;
+    }
+    return std::memcmp(buf + offset, expected, len) == 0;
+}
+
+bool DecodeRipRelative(
+    const uint8_t* buf,
+    size_t bufSize,
+    uintptr_t textVA,
+    size_t instrOff,
+    size_t dispOffInInstr,
+    size_t instrLen,
+    uintptr_t& outVA
+) {
+    if (instrOff > bufSize || instrLen > bufSize - instrOff || dispOffInInstr + 4 > instrLen) {
+        return false;
+    }
+    int32_t disp = 0;
+    std::memcpy(&disp, buf + instrOff + dispOffInInstr, sizeof(disp));
+    const uintptr_t nextVA = textVA + instrOff + instrLen;
+    outVA = nextVA + static_cast<uintptr_t>(static_cast<intptr_t>(disp));
+    return true;
+}
+
+bool VAInText(uintptr_t va, uintptr_t textVA, size_t textSize, size_t& outOff) {
+    if (va < textVA) {
+        return false;
+    }
+    const uintptr_t delta = va - textVA;
+    if (delta >= textSize) {
+        return false;
+    }
+    outOff = static_cast<size_t>(delta);
+    return true;
+}
+
+void ClearUiTargets(ResolvedTargets& res) {
+    res.hud_overlay = 0;
+    res.hud_overlay_already_hooked = false;
+    res.show_toast = 0;
+
+    res.imgui_begin = 0;
+    res.imgui_end = 0;
+    res.imgui_button = 0;
+    res.imgui_same_line = 0;
+    res.imgui_text_colored = 0;
+    res.imgui_push_style_color_u32 = 0;
+    res.imgui_pop_style_color = 0;
+    res.imgui_set_next_window_pos = 0;
+    res.imgui_set_next_window_size = 0;
+    res.imgui_begin_child = 0;
+    res.imgui_end_child = 0;
+    res.imgui_is_item_hovered = 0;
+    res.imgui_set_tooltip = 0;
+    res.imgui_push_id_str = 0;
+    res.imgui_push_id_str_already_hooked = false;
+    res.imgui_pop_id = 0;
+    res.imgui_get_io = 0;
+    res.imgui_calc_text_size = 0;
+
+    res.ui_targets_resolved = false;
+}
+
+struct TextSectionView {
+    const uint8_t* bytes = nullptr;
+    size_t size = 0;
+    uintptr_t va = 0;
+    size_t size_of_image = 0;
+};
+
+bool LocateTextSection(uintptr_t moduleBase, TextSectionView& out, std::string* diagOut) {
+    out = TextSectionView{};
+    if (moduleBase == 0) {
+        SetDiag(diagOut, "moduleBase is null");
+        return false;
+    }
+
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(moduleBase);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE ||
+        dos->e_lfanew < static_cast<LONG>(sizeof(IMAGE_DOS_HEADER)) ||
+        dos->e_lfanew > 0x10000) {
+        SetDiag(diagOut, "invalid DOS header");
+        return false;
+    }
+
+    const size_t ntOffset = static_cast<size_t>(dos->e_lfanew);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(moduleBase + ntOffset);
+    if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
+        SetDiag(diagOut, "invalid PE64 NT headers");
+        return false;
+    }
+
+    const size_t sizeOfImage = static_cast<size_t>(nt->OptionalHeader.SizeOfImage);
+    if (sizeOfImage < sizeof(IMAGE_NT_HEADERS64) ||
+        ntOffset > sizeOfImage - sizeof(IMAGE_NT_HEADERS64) ||
+        sizeOfImage > (std::numeric_limits<uintptr_t>::max)() - moduleBase) {
+        SetDiag(diagOut, "invalid PE64 SizeOfImage");
+        return false;
+    }
+
+    const size_t optHdrOff = ntOffset + offsetof(IMAGE_NT_HEADERS64, OptionalHeader);
+    const size_t optHdrSize = static_cast<size_t>(nt->FileHeader.SizeOfOptionalHeader);
+    if (optHdrSize < sizeof(IMAGE_OPTIONAL_HEADER64) ||
+        optHdrOff > sizeOfImage ||
+        optHdrSize > sizeOfImage - optHdrOff) {
+        SetDiag(diagOut, "PE64 OptionalHeader out of image bounds");
+        return false;
+    }
+
+    const size_t secTableOff = optHdrOff + optHdrSize;
+    const WORD numSections = nt->FileHeader.NumberOfSections;
+    const size_t secTableBytes = static_cast<size_t>(numSections) * sizeof(IMAGE_SECTION_HEADER);
+    if (secTableOff > sizeOfImage || secTableBytes > sizeOfImage - secTableOff) {
+        SetDiag(diagOut, "PE64 section table out of image bounds");
+        return false;
+    }
+
+    const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
+    for (WORD i = 0; i < numSections; ++i) {
+        char nameBuf[9]{};
+        std::memcpy(nameBuf, sec[i].Name, 8);
+        if (std::strcmp(nameBuf, ".text") == 0) {
+            const size_t secRva = static_cast<size_t>(sec[i].VirtualAddress);
+            const size_t textSize = sec[i].Misc.VirtualSize > 0
+                ? static_cast<size_t>(sec[i].Misc.VirtualSize)
+                : static_cast<size_t>(sec[i].SizeOfRawData);
+            if (secRva > sizeOfImage || textSize > sizeOfImage - secRva) {
+                SetDiagFmt(diagOut, ".text section out of image bounds (rva=0x%zx, size=0x%zx, image=0x%zx)",
+                           secRva, textSize, sizeOfImage);
+                return false;
+            }
+            out.va = moduleBase + secRva;
+            out.bytes = reinterpret_cast<const uint8_t*>(out.va);
+            out.size = textSize;
+            out.size_of_image = sizeOfImage;
+            return true;
+        }
+    }
+
+    SetDiag(diagOut, ".text section not found in module");
+    return false;
+}
+
+} // namespace
+
+bool ResolveCoreTargetsFromText(
+    const uint8_t* textBytes,
+    size_t textSize,
+    uintptr_t textVA,
+    ResolvedTargets& out,
+    std::string* diagOut
+) {
+    out = ResolvedTargets{};
+    if (diagOut) {
+        diagOut->clear();
+    }
+    if (!textBytes || textSize == 0) {
+        SetDiag(diagOut, "empty .text buffer");
+        return false;
+    }
+
+    // 1. read_asset (RVA 0x1358d90): bool __fastcall(const LibstdcxxString* path, LibstdcxxString* outBytes)
+    static constexpr int16_t kPatReadAsset[] = {
+        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+        0x55, 0x57, 0x56, 0x53,
+        0x48, 0x81, 0xEC, 0x28, 0x04, 0x00, 0x00,
+        0x48, 0x8D, 0xBC, 0x24, 0x80, 0x00, 0x00, 0x00,
+        0x49, 0x89, 0xCC,
+        0x48, 0x8D, 0x74, 0x24, 0x70,
+        0x48, 0x89, 0xD3
+    };
+
+    // 2. asset_exists (RVA 0x1355f00): bool __fastcall(const LibstdcxxString* path)
+    // Distinguishes from sibling 0x1355d60 via final `test rax, rax; setne bl` (`48 85 C0 0F 95 C3`).
+    static constexpr int16_t kPatAssetExists[] = {
+        0x57, 0x56, 0x53, 0x48, 0x81, 0xEC, 0x90, 0x00, 0x00, 0x00,
+        0x48, 0x8D, 0x7C, 0x24, 0x50,
+        0xC6, 0x44, 0x24, 0x50, 0x00,
+        0x48, 0x89, 0xCB,
+        0x48, 0x8D, 0x74, 0x24, 0x40,
+        0x48, 0x89, 0x7C, 0x24, 0x40,
+        0x48, 0xC7, 0x44, 0x24, 0x48, 0x00, 0x00, 0x00, 0x00,
+        0xE8, W, W, W, W,
+        0x48, 0x8B, 0x0B,
+        0x48, 0x8B, 0x53, 0x08,
+        0x48, 0x85, 0xC0,
+        0x74, 0x55,
+        0x49, 0x89, 0xF0,
+        0xE8, W, W, W, W,
+        0x84, 0xC0,
+        0x0F, 0x84, 0xF5, 0x00, 0x00, 0x00,
+        0xE8, W, W, W, W,
+        0x48, 0x89, 0xF2,
+        0x48, 0x89, 0xC1,
+        0xE8, W, W, W, W,
+        0x48, 0x85, 0xC0,
+        0x0F, 0x95, 0xC3
+    };
+
+    // 3. emit_garments (RVA 0x0ddf660) -> RIP-relative `8B 05 <disp32>` at +0x2C -> g_local_outfit (RVA 0x1fe0678)
+    static constexpr int16_t kPatEmitGarments[] = {
+        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+        0x55, 0x57, 0x56, 0x53,
+        0x48, 0x81, 0xEC, 0xA8, 0x02, 0x00, 0x00,
+        0x48, 0x8B, 0x79, 0x08,
+        0x48, 0x8D, 0x5C, 0x24, 0x6F,
+        0x49, 0x89, 0xD5,
+        0x48, 0x83, 0xE3, 0xE0,
+        0x45, 0x85, 0xC0,
+        0x0F, 0x85, W, W, W, W,
+        0x8B, 0x05, W, W, W, W,
+        0x31, 0xD2,
+        0x85, 0xC0,
+        0x0F, 0x49, 0xD0,
+        0x41, 0x89, 0xD6
+    };
+    constexpr size_t kEmitGarmentsOutfitMovOff = 0x2C;
+
+    // 4. Second read of g_local_outfit (RVA 0x0e036c4) for independent cross-check
+    static constexpr int16_t kPatLocalOutfitRef2[] = {
+        0x8B, 0x84, 0x24, 0x80, 0x00, 0x00, 0x00,
+        0x85, 0xC0,
+        0x0F, 0x85, W, W, W, W,
+        0x8B, 0x05, W, W, W, W,
+        0x31, 0xD2,
+        0x85, 0xC0,
+        0x0F, 0x49, 0xD0,
+        0x89, 0x94, 0x24, 0x30, 0x01, 0x00, 0x00,
+        0x48, 0x8B, 0x86, 0xE0, 0x24, 0x01, 0x00
+    };
+    constexpr size_t kLocalOutfitRef2MovOff = 0x0F;
+
+    // 5. game_operator_new (RVA 0x1c974d0): libstdc++ operator new(size_t)
+    static constexpr int16_t kPatGameOperatorNew[] = {
+        0x53, 0x48, 0x83, 0xEC, 0x20,
+        0xB8, 0x01, 0x00, 0x00, 0x00,
+        0x48, 0x85, 0xC9,
+        0x48, 0x0F, 0x45, 0xC1,
+        0x48, 0x89, 0xC3,
+        0x48, 0x89, 0xD9,
+        0xE8, W, W, W, W,
+        0x48, 0x85, 0xC0,
+        0x74, 0x06,
+        0x48, 0x83, 0xC4, 0x20, 0x5B, 0xC3,
+        0xE8, W, W, W, W,
+        0x48, 0x85, 0xC0,
+        0x74, 0x04,
+        0xFF, 0xD0,
+        0xEB, 0xDF
+    };
+
+    // 6. std_string_dtor (RVA 0x1c4e810) + 7. game_operator_delete (RVA 0x1c97450) via E9 at +0x0F
+    static constexpr int16_t kPatStdStringDtor[] = {
+        0x48, 0x8B, 0x01, 0x48, 0x83, 0xC1, 0x10, 0x48,
+        0x39, 0xC8, 0x74, 0x0C, 0x48, 0x89, 0xC1, 0xE9,
+        W, W, W, W, 0x0F, 0x1F, 0x40, 0x00, 0xC3, 0x90,
+        0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x57, 0x56,
+        0x53, 0x48, 0x83, 0xEC, 0x40, 0x48, 0xB8, 0xFE,
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F
+    };
+    static constexpr uint8_t kExpectedMovEaxRip[2] = { 0x8B, 0x05 };
+    static constexpr uint8_t kExpectedJmpE9[1]     = { 0xE9 };
+
+    size_t readAssetOff = 0;
+    size_t assetExistsOff = 0;
+    size_t emitGarmentsOff = 0;
+    size_t outfitRef2Off = 0;
+    size_t opNewOff = 0;
+    size_t strDtorOff = 0;
+
+    if (!FindUniqueInRange(textBytes, textSize, 0, textSize, kPatReadAsset, "read_asset", readAssetOff, diagOut)) {
+        return false;
+    }
+    if (!FindUniqueInRange(textBytes, textSize, 0, textSize, kPatAssetExists, "asset_exists", assetExistsOff, diagOut)) {
+        return false;
+    }
+    if (!FindUniqueInRange(textBytes, textSize, 0, textSize, kPatEmitGarments, "emit_garments", emitGarmentsOff, diagOut)) {
+        return false;
+    }
+    if (!FindUniqueInRange(textBytes, textSize, 0, textSize, kPatLocalOutfitRef2, "g_local_outfit.ref2", outfitRef2Off, diagOut)) {
+        return false;
+    }
+    if (!FindUniqueInRange(textBytes, textSize, 0, textSize, kPatGameOperatorNew, "game_operator_new", opNewOff, diagOut)) {
+        return false;
+    }
+    if (!FindUniqueInRange(textBytes, textSize, 0, textSize, kPatStdStringDtor, "std_string_dtor", strDtorOff, diagOut)) {
+        return false;
+    }
+
+    uintptr_t outfitVA1 = 0;
+    uintptr_t outfitVA2 = 0;
+    if (!MatchBytes(textBytes, textSize, emitGarmentsOff + kEmitGarmentsOutfitMovOff,
+                    kExpectedMovEaxRip, sizeof(kExpectedMovEaxRip)) ||
+        !DecodeRipRelative(textBytes, textSize, textVA, emitGarmentsOff + kEmitGarmentsOutfitMovOff, 2, 6, outfitVA1)) {
+        SetDiag(diagOut, "emit_garments: failed to decode g_local_outfit RIP-relative disp32");
+        return false;
+    }
+    if (!MatchBytes(textBytes, textSize, outfitRef2Off + kLocalOutfitRef2MovOff,
+                    kExpectedMovEaxRip, sizeof(kExpectedMovEaxRip)) ||
+        !DecodeRipRelative(textBytes, textSize, textVA, outfitRef2Off + kLocalOutfitRef2MovOff, 2, 6, outfitVA2)) {
+        SetDiag(diagOut, "g_local_outfit.ref2: failed to decode RIP-relative disp32");
+        return false;
+    }
+    if (outfitVA1 != outfitVA2) {
+        SetDiagFmt(diagOut, "g_local_outfit cross-check mismatch (0x%llx vs 0x%llx)",
+                   static_cast<unsigned long long>(outfitVA1),
+                   static_cast<unsigned long long>(outfitVA2));
+        return false;
+    }
+
+    uintptr_t opDeleteVA = 0;
+    size_t opDeleteOff = 0;
+    if (!MatchBytes(textBytes, textSize, strDtorOff + 0x0F, kExpectedJmpE9, sizeof(kExpectedJmpE9)) ||
+        !DecodeRipRelative(textBytes, textSize, textVA, strDtorOff + 0x0F, 1, 5, opDeleteVA) ||
+        !VAInText(opDeleteVA, textVA, textSize, opDeleteOff)) {
+        SetDiag(diagOut, "std_string_dtor: failed to decode game_operator_delete jump");
+        return false;
+    }
+
+    out.read_asset = textVA + readAssetOff;
+    out.asset_exists = textVA + assetExistsOff;
+    out.emit_garments = textVA + emitGarmentsOff;
+    out.g_local_outfit = outfitVA1;
+    out.game_operator_new = textVA + opNewOff;
+    out.std_string_dtor = textVA + strDtorOff;
+    out.game_operator_delete = opDeleteVA;
+    out.core_targets_resolved = true;
+    return true;
+}
+
+bool ResolveUiTargetsFromText(
+    const uint8_t* textBytes,
+    size_t textSize,
+    uintptr_t textVA,
+    ResolvedTargets& inOut,
+    std::string* diagOut
+) {
+    ClearUiTargets(inOut);
+    if (!textBytes || textSize == 0) {
+        SetDiag(diagOut, "empty .text buffer for UI targets");
+        return false;
+    }
+
+    // 1. hud_overlay (RVA 0x1323dc0): body anchor +0x52, prologue check allows BOTH original 16B
+    //    AND 5-byte 0xE9 JMP trampoline installed by VERSION.dll (Mod Economy) with bytes [5..15] intact!
+    static constexpr int16_t kPatHudOverlayBody[] = {
+        0xC5, 0x78, 0x11, 0xAC, 0x24, 0x60, 0x03, 0x00, 0x00,
+        0xC5, 0x78, 0x11, 0xB4, 0x24, 0x70, 0x03, 0x00, 0x00,
+        0xC5, 0x78, 0x11, 0xBC, 0x24, 0x80, 0x03, 0x00, 0x00,
+        0x48, 0x89, 0xCB
+    };
+    static constexpr uint8_t kExpectedHudOverlayPrologue[16] = {
+        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+        0x55, 0x57, 0x56, 0x53, 0x48, 0x81, 0xEC, 0x98
+    };
+    constexpr size_t kHudOverlayBodyOffset = 0x52;
+
+    // 2. show_toast (RVA 0x0cc3270)
+    static constexpr int16_t kPatShowToast[] = {
+        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+        0x55, 0x57, 0x56, 0x53, 0x48, 0x81, 0xEC, 0xB8,
+        0x00, 0x00, 0x00, 0x48, 0x89, 0xCE, 0x48, 0x8B,
+        0x0A, 0x48, 0x89, 0xD0
+    };
+
+    // 3..19. Dear ImGui 1.92.9 internal functions (17)
+    static constexpr int16_t kPatImguiBegin[] = {
+        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+        0x55, 0x57, 0x56, 0x53, 0x48, 0x81, 0xEC, 0xF8,
+        0x01, 0x00, 0x00,
+        0x0F, 0x11, 0xB4, 0x24, 0x50, 0x01, 0x00, 0x00,
+        0x0F, 0x11, 0xBC, 0x24, 0x60, 0x01, 0x00, 0x00,
+        0x44, 0x0F, 0x11, 0x84, 0x24, 0x70, 0x01, 0x00, 0x00,
+        0x44, 0x0F, 0x11, 0x8C, 0x24, 0x80, 0x01, 0x00, 0x00,
+        0x44, 0x0F, 0x11, 0x94, 0x24, 0x90, 0x01, 0x00, 0x00,
+        0x44, 0x0F, 0x11, 0x9C, 0x24, 0xA0, 0x01, 0x00, 0x00,
+        0x44, 0x0F, 0x11, 0xA4, 0x24, 0xB0, 0x01, 0x00, 0x00,
+        0x44, 0x0F, 0x11, 0xAC, 0x24, 0xC0, 0x01, 0x00, 0x00,
+        0x44, 0x0F, 0x11, 0xB4, 0x24, 0xD0, 0x01, 0x00, 0x00,
+        0x44, 0x0F, 0x11, 0xBC, 0x24, 0xE0, 0x01, 0x00, 0x00,
+        0x48, 0x8B, 0x35, W, W, W, W
+    };
+
+    static constexpr int16_t kPatImguiEnd[] = {
+        0x57, 0x56, 0x53, 0x48, 0x83, 0xEC, 0x30,
+        0x48, 0x8B, 0x1D, W, W, W, W,
+        0x48, 0x63, 0xB3, 0xF0, 0x15, 0x00, 0x00
+    };
+
+    static constexpr int16_t kPatImguiButton[] = {
+        0x41, 0x57, 0x41, 0x56, 0x57, 0x56, 0x53,
+        0x48, 0x81, 0xEC, 0x90, 0x00, 0x00, 0x00,
+        0x48, 0x8B, 0x05, W, W, W, W,
+        0x45, 0x31, 0xD2, 0x48, 0x8B, 0x18,
+        0x4C, 0x8B, 0x8B, 0x20, 0x16, 0x00, 0x00,
+        0x48, 0x89, 0xCE,
+        0x41, 0xC6, 0x81, 0x0B, 0x01, 0x00, 0x00, 0x01
+    };
+
+    static constexpr int16_t kPatImguiSameLine[] = {
+        0x48, 0x8B, 0x15, W, W, W, W,
+        0x48, 0x8B, 0x82, 0x20, 0x16, 0x00, 0x00,
+        0x80, 0xB8, 0x0E, 0x01, 0x00, 0x00, 0x00,
+        0x0F, 0x85, W, W, W, W,
+        0x66, 0x0F, 0xEF, 0xD2,
+        0xF3, 0x0F, 0x10, 0x98, 0x64, 0x01, 0x00, 0x00
+    };
+
+    static constexpr int16_t kPatImguiTextColored[] = {
+        0x56, 0x53, 0x48, 0x83, 0xEC, 0x48,
+        0x48, 0x89, 0xD3, 0x48, 0x8D, 0x74, 0x24, 0x70,
+        0x48, 0x89, 0xCA
+    };
+
+    static constexpr int16_t kPatImguiPushStyleColorU32[] = {
+        0x41, 0x56, 0x57, 0x56, 0x53, 0x48, 0x83, 0xEC, 0x58,
+        0x4C, 0x8B, 0x0D, W, W, W, W,
+        0x48, 0x63, 0xD9
+    };
+
+    static constexpr int16_t kPatImguiPopStyleColor[] = {
+        0x48, 0x83, 0xEC, 0x38,
+        0x4C, 0x8B, 0x05, W, W, W, W,
+        0x45, 0x8B, 0x90, 0x10, 0x21, 0x00, 0x00
+    };
+
+    static constexpr int16_t kPatImguiSetNextWindowPos[] = {
+        0x48, 0x8B, 0x05, W, W, W, W,
+        0x48, 0x8B, 0x09,
+        0x83, 0x88, 0x58, 0x20, 0x00, 0x00, 0x01
+    };
+
+    static constexpr int16_t kPatImguiSetNextWindowSize[] = {
+        0x48, 0x8B, 0x05, W, W, W, W,
+        0x48, 0x8B, 0x09,
+        0x83, 0x88, 0x58, 0x20, 0x00, 0x00, 0x02,
+        0x48, 0x89, 0x88, 0x7C, 0x20, 0x00, 0x00,
+        0xB9, 0x01, 0x00, 0x00, 0x00
+    };
+
+    static constexpr int16_t kPatImguiBeginChild[] = {
+        0x41, 0x54, 0x55, 0x57, 0x56, 0x53,
+        0x48, 0x83, 0xEC, 0x40,
+        0x48, 0x8B, 0x05, W, W, W, W,
+        0x48, 0x8B, 0xB0, 0x20, 0x16, 0x00, 0x00,
+        0x48, 0x8B, 0x86, 0x50, 0x01, 0x00, 0x00,
+        0xC6, 0x86, 0x0B, 0x01, 0x00, 0x00, 0x01,
+        0x48, 0x89, 0xD7,
+        0x48, 0x63, 0x96, 0x48, 0x01, 0x00, 0x00
+    };
+
+    static constexpr int16_t kPatImguiEndChild[] = {
+        0x57, 0x56, 0x53,
+        0x48, 0x81, 0xEC, 0xA0, 0x00, 0x00, 0x00,
+        0x0F, 0x11, 0x74, 0x24, 0x60,
+        0x0F, 0x11, 0x7C, 0x24, 0x70,
+        0x44, 0x0F, 0x11, 0x84, 0x24, 0x80, 0x00, 0x00, 0x00
+    };
+
+    static constexpr int16_t kPatImguiIsItemHovered[] = {
+        0x57, 0x56, 0x53, 0x48, 0x83, 0xEC, 0x20,
+        0x48, 0x8B, 0x35, W, W, W, W,
+        0x48, 0x8B, 0xBE, 0x20, 0x16, 0x00, 0x00
+    };
+
+    static constexpr int16_t kPatImguiSetTooltip[] = {
+        0x56, 0x53, 0x48, 0x83, 0xEC, 0x38,
+        0x48, 0x89, 0x54, 0x24, 0x58,
+        0x48, 0x89, 0xCB,
+        0x48, 0x8D, 0x74, 0x24, 0x58
+    };
+
+    // imgui_push_id_str (RVA 0x18145b0): body anchor +0x07, prologue check allows BOTH original 7B
+    // AND 5-byte 0xE9 JMP trampoline installed by VERSION.dll (Mod Economy) with bytes [5..6] intact!
+    static constexpr int16_t kPatImguiPushIdStrBody[] = {
+        0x48, 0x8B, 0x05, W, W, W, W,
+        0x48, 0x8B, 0x98, 0x20, 0x16, 0x00, 0x00,
+        0x48, 0x63, 0x93, 0x48, 0x01, 0x00, 0x00,
+        0x48, 0x8B, 0x83, 0x50, 0x01, 0x00, 0x00,
+        0x44, 0x8B, 0x44, 0x90, 0xFC,
+        0x48, 0x89, 0xD6,
+        0x31, 0xD2,
+        0x48, 0x89, 0xCF,
+        0xE8, W, W, W, W,
+        0x41, 0x89, 0xC2
+    };
+    static constexpr uint8_t kExpectedImguiPushIdStrPrologue[7] = {
+        0x57, 0x56, 0x53, 0x48, 0x83, 0xEC, 0x30
+    };
+    constexpr size_t kImguiPushIdStrBodyOffset = 0x07;
+
+    static constexpr int16_t kPatImguiPopId[] = {
+        0x48, 0x8B, 0x05, W, W, W, W,
+        0x48, 0x8B, 0x90, 0x20, 0x16, 0x00, 0x00,
+        0x8B, 0x82, 0x48, 0x01, 0x00, 0x00,
+        0x83, 0xF8, 0x01, 0x7E, 0x0F
+    };
+
+    static constexpr int16_t kPatImguiGetIo[] = {
+        0x48, 0x8B, 0x05, W, W, W, W,
+        0x48, 0x83, 0xC0, 0x30, 0xC3,
+        0x0F, 0x1F, 0x40, 0x00
+    };
+
+    static constexpr int16_t kPatImguiCalcTextSize[] = {
+        0x48, 0x83, 0xEC, 0x48,
+        0x4C, 0x8B, 0x0D, W, W, W, W,
+        0x45, 0x84, 0xC0, 0x74, 0x43,
+        0x48, 0x85, 0xD2,
+        0x0F, 0x84, 0xB7, 0x00, 0x00
+    };
+
+    size_t hudOverlayBodyOff = 0;
+    size_t showToastOff = 0;
+    size_t imguiBeginOff = 0;
+    size_t imguiEndOff = 0;
+    size_t imguiButtonOff = 0;
+    size_t imguiSameLineOff = 0;
+    size_t imguiTextColoredOff = 0;
+    size_t imguiPushStyleColorU32Off = 0;
+    size_t imguiPopStyleColorOff = 0;
+    size_t imguiSetNextWindowPosOff = 0;
+    size_t imguiSetNextWindowSizeOff = 0;
+    size_t imguiBeginChildOff = 0;
+    size_t imguiEndChildOff = 0;
+    size_t imguiIsItemHoveredOff = 0;
+    size_t imguiSetTooltipOff = 0;
+    size_t imguiPushIdStrBodyOff = 0;
+    size_t imguiPopIdOff = 0;
+    size_t imguiGetIoOff = 0;
+    size_t imguiCalcTextSizeOff = 0;
+
+    if (!FindUniqueInRange(textBytes, textSize, 0, textSize, kPatHudOverlayBody, "hud_overlay.body", hudOverlayBodyOff, diagOut)) {
+        return false;
+    }
+    if (hudOverlayBodyOff < kHudOverlayBodyOffset) {
+        SetDiag(diagOut, "hud_overlay.body offset too close to .text start");
+        return false;
+    }
+
+    const size_t hudPrologueOff = hudOverlayBodyOff - kHudOverlayBodyOffset;
+    const bool exactPrologue = MatchBytes(
+        textBytes, textSize, hudPrologueOff,
+        kExpectedHudOverlayPrologue, sizeof(kExpectedHudOverlayPrologue)
+    );
+    const bool hookedPrologue =
+        !exactPrologue &&
+        hudPrologueOff + sizeof(kExpectedHudOverlayPrologue) <= textSize &&
+        textBytes[hudPrologueOff] == 0xE9u &&
+        MatchBytes(
+            textBytes, textSize, hudPrologueOff + 5,
+            kExpectedHudOverlayPrologue + 5, sizeof(kExpectedHudOverlayPrologue) - 5
+        );
+
+    if (!exactPrologue && !hookedPrologue) {
+        SetDiag(diagOut, "hud_overlay prologue mismatch (neither original 16B nor 0xE9 trampoline + [5..15])");
+        return false;
+    }
+
+    const bool uiOk =
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatShowToast, "show_toast", showToastOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiBegin, "imgui_begin", imguiBeginOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiEnd, "imgui_end", imguiEndOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiButton, "imgui_button", imguiButtonOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiSameLine, "imgui_same_line", imguiSameLineOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiTextColored, "imgui_text_colored", imguiTextColoredOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiPushStyleColorU32, "imgui_push_style_color_u32", imguiPushStyleColorU32Off, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiPopStyleColor, "imgui_pop_style_color", imguiPopStyleColorOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiSetNextWindowPos, "imgui_set_next_window_pos", imguiSetNextWindowPosOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiSetNextWindowSize, "imgui_set_next_window_size", imguiSetNextWindowSizeOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiBeginChild, "imgui_begin_child", imguiBeginChildOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiEndChild, "imgui_end_child", imguiEndChildOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiIsItemHovered, "imgui_is_item_hovered", imguiIsItemHoveredOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiSetTooltip, "imgui_set_tooltip", imguiSetTooltipOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiPushIdStrBody, "imgui_push_id_str.body", imguiPushIdStrBodyOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiPopId, "imgui_pop_id", imguiPopIdOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiGetIo, "imgui_get_io", imguiGetIoOff, diagOut) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatImguiCalcTextSize, "imgui_calc_text_size", imguiCalcTextSizeOff, diagOut);
+
+    if (!uiOk) {
+        ClearUiTargets(inOut);
+        return false;
+    }
+
+    if (imguiPushIdStrBodyOff < kImguiPushIdStrBodyOffset) {
+        SetDiag(diagOut, "imgui_push_id_str.body offset too close to .text start");
+        ClearUiTargets(inOut);
+        return false;
+    }
+
+    const size_t pushIdPrologueOff = imguiPushIdStrBodyOff - kImguiPushIdStrBodyOffset;
+    const bool exactPushIdPrologue = MatchBytes(
+        textBytes, textSize, pushIdPrologueOff,
+        kExpectedImguiPushIdStrPrologue, sizeof(kExpectedImguiPushIdStrPrologue)
+    );
+    const bool hookedPushIdPrologue =
+        !exactPushIdPrologue &&
+        pushIdPrologueOff + sizeof(kExpectedImguiPushIdStrPrologue) <= textSize &&
+        textBytes[pushIdPrologueOff] == 0xE9u &&
+        MatchBytes(
+            textBytes, textSize, pushIdPrologueOff + 5,
+            kExpectedImguiPushIdStrPrologue + 5, sizeof(kExpectedImguiPushIdStrPrologue) - 5
+        );
+
+    if (!exactPushIdPrologue && !hookedPushIdPrologue) {
+        SetDiag(diagOut, "imgui_push_id_str prologue mismatch (neither original 7B nor 0xE9 trampoline + [5..6])");
+        ClearUiTargets(inOut);
+        return false;
+    }
+
+    inOut.hud_overlay = textVA + hudPrologueOff;
+    inOut.hud_overlay_already_hooked = hookedPrologue;
+    inOut.show_toast = textVA + showToastOff;
+
+    inOut.imgui_begin = textVA + imguiBeginOff;
+    inOut.imgui_end = textVA + imguiEndOff;
+    inOut.imgui_button = textVA + imguiButtonOff;
+    inOut.imgui_same_line = textVA + imguiSameLineOff;
+    inOut.imgui_text_colored = textVA + imguiTextColoredOff;
+    inOut.imgui_push_style_color_u32 = textVA + imguiPushStyleColorU32Off;
+    inOut.imgui_pop_style_color = textVA + imguiPopStyleColorOff;
+    inOut.imgui_set_next_window_pos = textVA + imguiSetNextWindowPosOff;
+    inOut.imgui_set_next_window_size = textVA + imguiSetNextWindowSizeOff;
+    inOut.imgui_begin_child = textVA + imguiBeginChildOff;
+    inOut.imgui_end_child = textVA + imguiEndChildOff;
+    inOut.imgui_is_item_hovered = textVA + imguiIsItemHoveredOff;
+    inOut.imgui_set_tooltip = textVA + imguiSetTooltipOff;
+    inOut.imgui_push_id_str = textVA + pushIdPrologueOff;
+    inOut.imgui_push_id_str_already_hooked = hookedPushIdPrologue;
+    inOut.imgui_pop_id = textVA + imguiPopIdOff;
+    inOut.imgui_get_io = textVA + imguiGetIoOff;
+    inOut.imgui_calc_text_size = textVA + imguiCalcTextSizeOff;
+    inOut.ui_targets_resolved = true;
+    return true;
+}
+
+bool ResolveTargetsFromText(
+    const uint8_t* textBytes,
+    size_t textSize,
+    uintptr_t textVA,
+    ResolvedTargets& out,
+    std::string* diagOut
+) {
+    if (!ResolveCoreTargetsFromText(textBytes, textSize, textVA, out, diagOut)) {
+        return false;
+    }
+    std::string uiDiag;
+    (void)ResolveUiTargetsFromText(textBytes, textSize, textVA, out, &uiDiag);
+    return true;
+}
+
+bool ResolveCoreTargetsFromModule(
+    uintptr_t moduleBase,
+    ResolvedTargets& out,
+    std::string* diagOut
+) {
+    out = ResolvedTargets{};
+    if (diagOut) {
+        diagOut->clear();
+    }
+
+    TextSectionView view{};
+    if (!LocateTextSection(moduleBase, view, diagOut)) {
+        return false;
+    }
+
+    if (!ResolveCoreTargetsFromText(view.bytes, view.size, view.va, out, diagOut)) {
+        return false;
+    }
+
+    if (out.g_local_outfit < moduleBase || (out.g_local_outfit - moduleBase) >= view.size_of_image) {
+        const uintptr_t badVa = out.g_local_outfit;
+        out = ResolvedTargets{};
+        SetDiagFmt(diagOut, "g_local_outfit VA 0x%llx outside image [0x%llx, 0x%llx)",
+                   static_cast<unsigned long long>(badVa),
+                   static_cast<unsigned long long>(moduleBase),
+                   static_cast<unsigned long long>(moduleBase + view.size_of_image));
+        return false;
+    }
+
+    return true;
+}
+
+bool ResolveUiTargetsFromModule(
+    uintptr_t moduleBase,
+    ResolvedTargets& inOut,
+    std::string* diagOut
+) {
+    ClearUiTargets(inOut);
+    if (diagOut) {
+        diagOut->clear();
+    }
+
+    TextSectionView view{};
+    if (!LocateTextSection(moduleBase, view, diagOut)) {
+        return false;
+    }
+
+    return ResolveUiTargetsFromText(view.bytes, view.size, view.va, inOut, diagOut);
+}
+
+bool ResolveTargetsFromModule(
+    uintptr_t moduleBase,
+    ResolvedTargets& out,
+    std::string* diagOut
+) {
+    if (!ResolveCoreTargetsFromModule(moduleBase, out, diagOut)) {
+        return false;
+    }
+    std::string uiDiag;
+    (void)ResolveUiTargetsFromModule(moduleBase, out, &uiDiag);
+    return true;
+}
+
+} // namespace dtcs

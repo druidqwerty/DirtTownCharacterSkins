@@ -1,0 +1,13 @@
+build/
+dist/
+backups/
+workshop/content/
+__pycache__/
+*.pyc
+*.pyo
+*.log
+character_skins_config.toml
+.vs/
+.vscode/
+*.user
+*.suo

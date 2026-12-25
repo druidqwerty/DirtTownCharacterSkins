@@ -1,0 +1,141 @@
+name: Build, Test & Attest Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+env:
+  PROJECT_NAME: DirtTownCharacterSkins
+  DLL_NAME: dxgi.dll
+
+jobs:
+  build-win64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Setup Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Configure & Build Release (MSVC /MT, /W4 /WX, /Brepro)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+
+      - name: Run Offline Unit Tests & PE Verification (KERNEL32-only + 20 dxgi exports)
+        env:
+          CI: "true"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          .\build\test_character_skins.exe .\build\dxgi.dll --skip-game-exe
+
+      - name: Package Release ZIP & SHA256SUMS
+        id: pkg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "ci-$($env:GITHUB_SHA.Substring(0, 8))" }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $zipPath = "dist/$($env:PROJECT_NAME)-$tag-win64.zip"
+          $env:ZIP_PATH = $zipPath
+          $env:TAG = $tag
+          @'
+          import hashlib, os, pathlib, zipfile
+
+          zip_path = os.environ["ZIP_PATH"]
+          tag = os.environ["TAG"]
+          project = os.environ["PROJECT_NAME"]
+
+          with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+              zf.write("build/dxgi.dll", "dxgi.dll")
+              skins_dir = pathlib.Path("assets/character_skins")
+              if not skins_dir.is_dir():
+                  skins_dir = pathlib.Path("character_skins")
+              if skins_dir.is_dir():
+                  for p in sorted(skins_dir.rglob("*")):
+                      if p.is_file():
+                          arcname = "character_skins/" + p.relative_to(skins_dir).as_posix()
+                          zf.write(p, arcname)
+              for extra in ("README.md", "LICENSE"):
+                  if os.path.isfile(extra):
+                      zf.write(extra, extra)
+
+          lines = []
+          entries = [
+              ("build/dxgi.dll", "dxgi.dll"),
+          ]
+          skins_toml = "assets/character_skins/skins.toml"
+          if os.path.isfile(skins_toml):
+              entries.append((skins_toml, "character_skins/skins.toml"))
+          entries.append((zip_path, f"{project}-{tag}-win64.zip"))
+          for p, label in entries:
+              with open(p, "rb") as f:
+                  h = hashlib.sha256(f.read()).hexdigest().upper()
+              lines.append(f"{h}  {label}")
+          with open("dist/SHA256SUMS.txt", "w", encoding="utf-8", newline="\n") as f:
+              f.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          '@ | python -
+          "zip_path=$zipPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
+
+      - name: Generate Cryptographic Build Provenance Attestation
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ${{ steps.pkg.outputs.zip_path }}
+            build/${{ env.DLL_NAME }}
+
+      - name: Upload CI Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PROJECT_NAME }}-${{ steps.pkg.outputs.tag }}-win64
+          path: |
+            ${{ steps.pkg.outputs.zip_path }}
+            dist/SHA256SUMS.txt
+            build/${{ env.DLL_NAME }}
+
+      - name: Publish GitHub Release on version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = "${{ steps.pkg.outputs.tag }}"
+          $zip = "${{ steps.pkg.outputs.zip_path }}"
+          $notesFile = "docs/RELEASE_$tag.md"
+          $PSNativeCommandUseErrorActionPreference = $false
+          gh release view $tag *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($releaseExists) {
+            gh release upload $tag $zip dist/SHA256SUMS.txt --clobber
+          } elseif (Test-Path $notesFile) {
+            gh release create $tag $zip dist/SHA256SUMS.txt --title "Dirt Town: Character Skins Pack $tag" --notes-file $notesFile
+          } else {
+            gh release create $tag $zip dist/SHA256SUMS.txt --title "Dirt Town: Character Skins Pack $tag" --generate-notes
+          }
