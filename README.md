@@ -1,0 +1,111 @@
+[![Support on Boosty](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/baec6e08084ca067fe44e9e6da0fde03a704ab43/docs/banner.png)](https://boosty.to/lrgpp)
+
+Free and open source. The code is written by an AI; the direction, the testing and the time are mine. If the mod made your game better: [support on Boosty](https://boosty.to/lrgpp).
+
+# Dirt Town: Character Skins Pack (20 Outfits)
+
+**v1.0.0 · Dirt Town (`AppID 5275590`, `staging4`) · 20 3D Crew Outfits + In-Game `F8` Wardrobe** — [Русский](#русский)
+
+![20 Character Outfits Preview](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/baec6e08084ca067fe44e9e6da0fde03a704ab43/docs/preview_grid.png)
+
+## English
+
+**Dirt Town: Character Skins Pack** adds **20 distinct 3D crew outfits** matching Dirt Town's realistic industrial, quarry, construction, heavy machinery, rescue, and expedition style — complete with an in-game **RU/EN Wardrobe (`F8`)** and full compatibility with **Mod Economy (`VERSION.dll`)** and **Dirt Town Radio (`WINMM.dll`)**.
+
+> **Required Game Build (`Staging 4`):** Requires the latest **`staging4`** test branch in Steam: right-click **Dirt Town** → **Properties...** → **Game Versions & Betas** → select **`staging4`** (*"The next build, before everyone gets it"*, no access code needed).
+
+### Key Features
+- **20 unique 3D character outfits across 4 categories:** every outfit has custom procedural 3D headgear (`head_01..20.skin`), custom 3D body gear with separate summer and winter clearances (`gear_01..20.skin` + `gear_01_w..20_w.skin`), and custom `1024×1024` PBR-baked workwear textures (flannel, puffer, pants, shorts, boots). All 4 vanilla outfits (`0..3`) remain untouched.
+- **100% original procedural 3D assets (no neural-network art, no vanilla assets redistributed):** all 60 `.skin` (`DIGS` v2) meshes and 160 `.png` textures are built deterministically by Blender 5.3.0 + Python scripts (`tools/`) with 74-bone skeleton rigging and verified winding/weights.
+- **In-Game `F8` Wardrobe (RU / EN):** press `F8` (configurable `F7..F10`) to switch outfits live with category filters, preview tooltips, startup toast, and automatic atomic saving to `character_skins_config.toml`.
+- **Zero `data.pack` edits & full Save-Guard safety:** injects virtual outfits strictly in memory without touching `data.pack` (preserves multiplayer `data stamps`) or game saves. Remove `dxgi.dll` and `character_skins/` at any time to revert cleanly to vanilla.
+- **Tested alongside `VERSION.dll` & `WINMM.dll`:** uses `dxgi.dll` forwarding (`KERNEL32.dll`-only static imports) and chains cleanly on top of **Dirt Town: Mod Economy** (`VERSION.dll`) and **Dirt Town Radio** (`WINMM.dll`).
+
+### All 20 Included Outfits
+
+| # | Category | Outfit (EN) | Образ (RU) | 3D Gear Highlights |
+|---:|---|---|---|---|
+| 1 | Construction | **Site Foreman** | Строитель-монтажник | White hard hat + headlamp, hi-vis vest, tool belt, radio |
+| 2 | Heavy Machinery | **Excavator Operator** | Оператор экскаватора | Orange hard hat + earmuffs, CAT-style harness & wrenches |
+| 3 | Construction | **Road Crew Hi-Vis** | Дорожный рабочий | Neon-lime helmet + safety glasses, Class-3 reflective vest |
+| 4 | Construction | **Site Engineer** | Главный инженер | Cobalt helmet + visor, organizer vest, blueprint tube |
+| 5 | Heavy Machinery | **Haul Trucker** | Водитель самосвала | Crimson trucker cap + CB headset, quilted work vest |
+| 6 | Specialist | **Heavy Welder** | Сварщик-металлург | Blackened steel welding hood + bandana, split leather apron |
+| 7 | Heavy Machinery | **Quarry Miner** | Шахтёр-проходчик | Quarry yellow helmet + respirator, battery pack & suspenders |
+| 8 | Heavy Machinery | **Tower Crane Rigger** | Крановщик-высотник | Red climbing helmet, full fall-arrest harness & carabiners |
+| 9 | Heavy Machinery | **Diesel Mechanic** | Механик тяжёлой техники | Grease-stained cap + goggles, denim bib overalls & spanners |
+| 10 | Expedition | **Timber Logger** | Лесоруб-вальщик | Forestry helmet + steel mesh visor, ballistic chaps & yoke |
+| 11 | Specialist | **Emergency Rescue** | Пожарный-спасатель | Yellow crested rescue helmet, crimson tactical rescue rig |
+| 12 | Expedition | **Land Surveyor** | Геодезист-топограф | Khaki boonie hat, safety orange vest & survey tube pack |
+| 13 | Expedition | **Arctic Convoy** | Арктический водитель | Shearling ushanka + snow goggles, polar red expedition pack |
+| 14 | Heavy Machinery | **Drill Rig Roughneck** | Буровик | Yellow full-brim helmet + goggles, slicker oil apron & pad |
+| 15 | Specialist | **Blasting Specialist** | Подрывник карьера | Matte graphite helmet + amber visor, tactical chest rig |
+| 16 | Construction | **Concrete Crew** | Специалист по бетону | Concrete-grey helmet + dust mask, rubber apron & knee pads |
+| 17 | Specialist | **High-Voltage Tech** | Электрик подстанции | Class-E dielectric helmet + arc shield, insulated lineman belt |
+| 18 | Specialist | **Site Paramedic** | Полевой фельдшер | White EMS helmet + red cross, hi-vis trauma vest & medpack |
+| 19 | Construction | **Timber Carpenter** | Мастер-плотник | Brown canvas cap + pencil, saddle-tan framing tool rig |
+| 20 | Expedition | **Backcountry Scout** | Экспедиционник | Forest knit beanie + aviators, alpine rucksack & bedroll |
+
+### How to Install
+- **Recommended (1-click):** Use **[Dirt Town Mod Installer](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — verifies SHA-256 hashes, backs up saves automatically, and installs/updates in one click.
+- **Manual (Steam Workshop or GitHub Releases):**
+  1. Switch **Dirt Town** to **`staging4`** in Steam.
+  2. Copy **`dxgi.dll`** and the **`character_skins/`** folder next to **`dirttown.exe`** (from `...\Steam\steamapps\workshop\content\5275590\<workshop_id>\` or from the release `.zip`).
+  3. Launch the game and press **`F8`** to open the Wardrobe.
+
+### Co-op Note & Uninstall
+- **Co-op:** Safe to join vanilla hosts (`data.pack` is never modified). Custom 3D outfits are visual client-side assets; friends need this mod installed as well to see custom skins on other players.
+- **Uninstall:** Delete `dxgi.dll`, the `character_skins/` folder, and optionally `character_skins_config.toml` from the game folder.
+
+### Security & Transparency
+- **Minimal static imports:** `dxgi.dll` imports strictly **`KERNEL32.dll`** only (verified in CI by `test_character_skins.exe`). No obfuscation, no telemetry, no external network sockets.
+- **Proxy forwarding:** All 20 standard `dxgi` exports (`@1..@20`) are transparently forwarded to `C:\Windows\System32\dxgi.dll` — full source is in [`src/dxgi_proxy.cpp`](src/dxgi_proxy.cpp) (same standard mechanism as ReShade / Special K / UE4SS). Some antivirus heuristics may flag unsigned proxy DLLs; every release is publicly built on GitHub Actions with **`SHA256SUMS.txt`** and cryptographic **SLSA Build Provenance** (`actions/attest-build-provenance@v2`).
+
+### Build from Source
+```powershell
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+.\build\test_character_skins.exe .\build\dxgi.dll --skip-game-exe
+```
+
+### My Mods for Dirt Town
+- **[Dirt Town: Mod Economy](https://steamcommunity.com/sharedfiles/filedetails/?id=3862247526)** — Paid Forward Station shop for modded machinery, Economy Panel, Sell, Test Drive & co-op sync.
+- **[Dirt Town Radio](https://steamcommunity.com/sharedfiles/filedetails/?id=3862616563)** — Synchronized in-cab Yandex Music radio for solo and co-op.
+- **[Mercedes-Benz G 350 d | Station Wagon 4.5 Pack](https://steamcommunity.com/sharedfiles/filedetails/?id=3862313240)** — Five detailed W464 G 350 d expedition & utility vehicles.
+
+Copyright (c) 2026 druidqwerty. MIT License.
+
+---
+
+## Русский
+
+Бесплатно, исходники открыты. Код пишет нейросеть, а с меня — постановка задач, тесты и время. Если мод сделал игру лучше: [поддержать на Boosty](https://boosty.to/lrgpp).
+
+**Dirt Town: Character Skins Pack** добавляет **20 детальных 3D-образов персонажей** в реалистичном промышленном, карьерном, строительном, спасательном и экспедиционном стиле — со встроенным **Гардеробом на русском и английском (`F8`)** и полной совместимостью с **Mod Economy (`VERSION.dll`)** и **Dirt Town Radio (`WINMM.dll`)**.
+
+> **Обязательный билд игры («Staging 4»):** требуется последняя тестовая ветка **`staging4`** в Steam: ПКМ по **Dirt Town** → **Свойства...** → **Версии и бета-версии** → выбрать **`staging4`** (*«The next build, before everyone gets it»*, код доступа не нужен).
+
+### Основные возможности
+- **20 уникальных 3D-скинов в 4 категориях** (Стройка, Тяжёлая техника, Специалисты, Экспедиция): каждый образ включает собственный 3D-головной убор (`head_01..20.skin`), 3D-экипировку для лета и зимы с раздельными зазорами (`gear_01..20.skin` и `gear_01_w..20_w.skin`) и `1024×1024` PBR-текстуры спецодежды (рубашка, куртка, штаны, шорты, ботинки). Все 4 ванильных скина сохраняются.
+- **100% процедурные 3D-ассеты без нейросетевых картинок и без файлов игры:** все 60 `.skin`-мешей (`DIGS` v2, 74 кости скелета) и 160 `.png`-текстур генерируются детерминированными скриптами Blender 5.3.0 + Python (`tools/`).
+- **Внутриигровой Гардероб по `F8` (RU / EN):** смена скина на лету, фильтры по категориям, настройка клавиши (`F7..F10`), уведомления и атомарное сохранение выбора в `character_skins_config.toml`.
+- **Без правки `data.pack` и безопасно для сохранений:** патчит каталог скинов только в памяти (`data stamps` для коопа не нарушаются), сейвы не затрагиваются. Удалить мод можно в любой момент, убрав `dxgi.dll` и папку `character_skins/`.
+- **Совместимость с `VERSION.dll` и `WINMM.dll`:** работает через минималистичный прокси `dxgi.dll` (импорт строго `KERNEL32.dll`) и корректно выстраивается в цепочку поверх **Mod Economy** и **Dirt Town Radio**.
+
+### Установка
+- **Рекомендуемый способ (в 1 клик):** через **[Dirt Town Mod Installer](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — автоматическая проверка SHA-256, бэкап сейвов и безопасная установка/обновление.
+- **Вручную (из Steam Workshop или GitHub Releases):**
+  1. Переключите **Dirt Town** на ветку **`staging4`** в Steam.
+  2. Скопируйте **`dxgi.dll`** и папку **`character_skins/`** рядом с **`dirttown.exe`**.
+  3. Запустите игру и нажмите **`F8`**, чтобы открыть Гардероб.
+
+### Безопасность и прозрачность
+- **`dxgi.dll`** импортирует строго только системную **`KERNEL32.dll`** (проверяется в CI), без обфускации и без сетевых обращений. Все 20 экспортов `dxgi` прозрачно проброшены в `C:\Windows\System32\dxgi.dll` ([`src/dxgi_proxy.cpp`](src/dxgi_proxy.cpp)).
+- Каждый релиз публично собирается в GitHub Actions с `SHA256SUMS.txt` и криптографической аттестацией **SLSA Build Provenance** (`actions/attest-build-provenance@v2`).
+
+### Мои моды для Dirt Town
+- **[Dirt Town: Mod Economy](https://steamcommunity.com/sharedfiles/filedetails/?id=3862247526)** — экономика для модовой техники, панель настроек, продажа, тест-драйв и кооп-синхронизация.
+- **[Dirt Town Radio](https://steamcommunity.com/sharedfiles/filedetails/?id=3862616563)** — синхронизированное радио Яндекс Музыки в кабине для соло и коопа.
+- **[Mercedes-Benz G 350 d | Пак Station Wagon 4.5](https://steamcommunity.com/sharedfiles/filedetails/?id=3862313240)** — пять детальных версий W464 G 350 d.
+
+Copyright (c) 2026 druidqwerty. Лицензия MIT.
