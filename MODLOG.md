@@ -1,8 +1,27 @@
-# MODLOG — Dirt Town: Character Skins Pack (20 Outfits)
+# MODLOG — Dirt Town: Character Skins Pack (40 Outfits)
 
 - **Game:** Dirt Town (`AppID 5275590`, Steam beta branch `staging4`, build `0.2.0` / `20263572033`)
 - **Author:** druidqwerty (`SteamID64 76561198068633311`)
 - **Repository:** `https://github.com/druidqwerty/DirtTownCharacterSkins`
+
+---
+
+## v1.1.0 — 2026-12-26 (+20 New Procedural 3D Outfits — 40 Total, Wardrobe Category Counters)
+
+### Summary
+- Expanded the pack from 20 to **40 distinct procedural 3D character outfits** (+5 per category; skins `01..20` preserved untouched):
+  - **Construction (`10`):** added `#21` Asphalt Paver, `#22` Structural Ironworker, `#23` Master Mason, `#24` Industrial Painter, `#25` Pipefitter.
+  - **Heavy Machinery (`11`):** added `#26` Dozer Operator, `#27` Heavy Haul Escort, `#28` Fuel Tanker Driver, `#29` Motor Grader Op, `#30` Heavy Lift Chief.
+  - **Specialist (`10`):** added `#31` Hazmat Responder, `#32` Hydraulic Specialist, `#33` Mine Rescue, `#34` Quarry Security, `#35` Site Geologist.
+  - **Expedition (`9`):** added `#36` Swamp Recovery, `#37` Taiga Forester, `#38` Alpine Climber, `#39` Desert Convoy, `#40` Night Shift Ops.
+- Extended procedural asset pipeline (`tools/skin_catalog.py`, `tools/mesh_parts.py`, `tools/gear_parts.py`, `tools/texture_baker.py`, `tools/build_skins.py`, `tools/validate_skins.py`, `tools/render_previews.py`):
+  - Added 20 unique 3D headgear builders (`_add_hood_shroud`, `_add_neck_buff`, fluted aluminum hat, reversed pipefitter hard hat, strobe escort cap, raised FR shield, hazmat hood + gas mask, bump cap + loupe, cork pith helmet, oilskin sou'wester, Siberian fur treukh, keffiyeh + agal, dual-barrel floodlight beanie, etc.) and 20 unique 3D body gear assemblies with verified summer/winter arm clearance (`SCBA` tank + corrugated hose, crane remote belly-box, HVLP spray gun, Stillson pipe wrench, coiled winch strap + hook, camelbak hydration tube, ice axe + rope pack, shoulder strobe, etc.).
+  - Added 3 new procedural clothing fabric generators (`paint_splatter`, `hazmat_suit`, `taiga_camo`) + tile patterns (`canvas`, `shemagh`, `hazard`).
+  - Generated **441 total asset files** in `assets/character_skins/`: `skins.toml` (`version = "1.1.0"`), **120** `DIGS` v2 `.skin` meshes (`head_01..40`, `gear_01..40`, `gear_01_w..40_w`), and **320** `1024×1024` RGB PNG textures.
+  - Rendered two `1920×1080` (`5×4`) contact sheets (`docs/preview_grid.png` `#01–#20` and `docs/preview_grid_2.png` `#21–#40`) plus updated `1280×720` (`< 880 KiB`) Workshop cover `workshop/preview.png`.
+- Updated `dxgi.dll` to **`v1.1.0`** (`src/hooks.cpp`, `src/wardrobe_ui.cpp`, `tests/test_character_skins.cpp`):
+  - Added dynamic per-category outfit counters to `F8` Wardrobe filter chips (`All (44)`, `Construction (10)`, `Machinery (11)`, `Services (10)`, `Expedition (9)`, `Vanilla (4)`) and widened Wardrobe panel from `430 px` to `460 px`.
+  - Expanded unit test `Test 1` to validate 40-skin TOML catalog parsing & injection (`44` total outfits).
 
 ---
 

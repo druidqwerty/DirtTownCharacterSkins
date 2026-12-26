@@ -1,5 +1,5 @@
 """
-Catalog of all 20 procedural 3D character skins for Dirt Town.
+Catalog of all 40 procedural 3D character skins for Dirt Town.
 Each entry defines metadata, 3D headgear & body gear recipes, material palettes,
 and original procedural clothing texture recipes (flannel, puffer, pants, shorts, boots).
 """
@@ -512,7 +512,519 @@ SKINS: List[Dict[str, Any]] = [
             "boots": {"style": "hiking_work", "leather": (96, 66, 42), "sole": (34, 32, 30), "mud": 0.50},
         },
     },
+    # -------------------------------------------------------------------------
+    # CONSTRUCTION EXPANSION (21-25)
+    # -------------------------------------------------------------------------
+    {
+        "num": 21,
+        "id": "asphalt_paver",
+        "name_en": "Asphalt Paver",
+        "name_ru": "Асфальтоукладчик",
+        "category": "construction",
+        "head_type": "asphalt_cap_bandana_shades",
+        "gear_type": "asphalt_heat_vest_rake",
+        "palette": {
+            "primary": (42, 44, 48),         # bitumen-charcoal work cap
+            "secondary": (236, 122, 24),     # high-heat highway orange mesh vest
+            "accent": (196, 44, 34),         # crimson fume bandana & filter trim
+            "metal": (176, 182, 188),        # steel asphalt lute/rake
+            "leather": (86, 56, 36),         # heat-resistant belt
+            "dark": (26, 28, 30),            # dark shades / respirator / tar grime
+            "stripe": (228, 234, 240),       # highway silver reflective tape
+        },
+        "clothing": {
+            "flannel": {"style": "hivis_tee", "base": (48, 50, 54), "accent": (232, 118, 26), "stripe": True, "dirt": 0.55},
+            "puffer": {"style": "hivis_parka", "base": (42, 44, 48), "accent": (232, 118, 26), "stripe": True, "oil": True, "dirt": 0.50},
+            "pants": {"style": "heavy_denim", "base": (38, 40, 44), "knee": (26, 26, 28), "oil": True, "dirt": 0.65},
+            "shorts": {"style": "cargo_work", "base": (48, 50, 54), "accent": (222, 112, 24), "dirt": 0.45},
+            "boots": {"style": "steel_toe", "leather": (46, 38, 34), "sole": (24, 24, 24), "mud": 0.65},
+        },
+    },
+    {
+        "num": 22,
+        "id": "ironworker_steel",
+        "name_en": "Structural Ironworker",
+        "name_ru": "Монтажник металлоконструкций",
+        "category": "construction",
+        "head_type": "ironworker_aluminum_hat",
+        "gear_type": "ironworker_bolt_rig",
+        "palette": {
+            "primary": (196, 204, 212),      # stamped brushed aluminum hard hat
+            "secondary": (124, 76, 42),      # heavy canvas bolt bags & rigging
+            "accent": (212, 74, 34),         # iron-oxide structural primer orange
+            "metal": (184, 190, 198),        # forged spud wrenches & drift pins
+            "leather": (104, 62, 34),        # thick ironworker harness leather
+            "dark": (32, 36, 42),            # suspension / chinstrap
+            "stripe": (234, 206, 56),        # union gold trim
+        },
+        "clothing": {
+            "flannel": {"style": "plaid", "base": (58, 76, 98), "accent": (30, 38, 50), "plaid": (182, 86, 46), "dirt": 0.40},
+            "puffer": {"style": "quilted_work", "base": (54, 60, 68), "accent": (118, 72, 40), "stripe": False, "dirt": 0.35},
+            "pants": {"style": "heavy_denim", "base": (44, 58, 84), "knee": (34, 44, 64), "dirt": 0.50},
+            "shorts": {"style": "heavy_denim", "base": (52, 66, 92), "accent": (36, 46, 66), "dirt": 0.35},
+            "boots": {"style": "moc_toe", "leather": (126, 74, 38), "sole": (198, 190, 174), "mud": 0.40},
+        },
+    },
+    {
+        "num": 23,
+        "id": "masonry_bricklayer",
+        "name_en": "Master Mason",
+        "name_ru": "Каменщик-облицовщик",
+        "category": "construction",
+        "head_type": "mason_flatcap_dustglasses",
+        "gear_type": "mason_canvas_apron_level",
+        "palette": {
+            "primary": (138, 118, 94),       # tweed/canvas 8-panel flat cap
+            "secondary": (164, 146, 118),    # natural heavy duck mason apron
+            "accent": (176, 68, 44),         # terracotta brick & spirit level
+            "metal": (188, 192, 196),        # steel pointing trowel & level edge
+            "leather": (108, 72, 42),        # tool loops & apron straps
+            "dark": (44, 42, 40),            # dust-glasses frame & mortar shadow
+            "stripe": (212, 206, 194),       # dry mortar dust
+        },
+        "clothing": {
+            "flannel": {"style": "work_shirt", "base": (146, 134, 116), "accent": (92, 82, 68), "dust": True, "dirt": 0.50},
+            "puffer": {"style": "quilted_work", "base": (118, 92, 72), "accent": (72, 58, 46), "dust": True, "dirt": 0.45},
+            "pants": {"style": "work_canvas", "base": (124, 114, 96), "knee": (152, 144, 132), "dust": True, "dirt": 0.60},
+            "shorts": {"style": "cargo_work", "base": (132, 122, 102), "accent": (96, 86, 70), "dust": True, "dirt": 0.45},
+            "boots": {"style": "moc_toe", "leather": (116, 78, 46), "sole": (176, 168, 152), "dust": True, "mud": 0.55},
+        },
+    },
+    {
+        "num": 24,
+        "id": "industrial_painter",
+        "name_en": "Industrial Painter",
+        "name_ru": "Промышленный маляр",
+        "category": "construction",
+        "head_type": "painter_hood_respirator",
+        "gear_type": "painter_coverall_spray",
+        "palette": {
+            "primary": (226, 230, 234),      # crisp white Tyvek spray hood
+            "secondary": (218, 224, 230),    # white Tyvek coverall & spray rig
+            "accent": (38, 148, 212),        # industrial cyan paint trim & cartridges
+            "metal": (186, 192, 198),        # HVLP aluminum spray gun & cup
+            "leather": (68, 72, 78),         # chemical-resistant harness
+            "dark": (34, 38, 44),            # silicone respirator & goggle frame
+            "stripe": (234, 186, 32),        # paint-yellow air hose & stripe
+        },
+        "clothing": {
+            "flannel": {"style": "paint_splatter", "base": (224, 228, 232), "accent": (38, 148, 212), "dirt": 0.15},
+            "puffer": {"style": "paint_splatter", "base": (218, 222, 228), "accent": (38, 148, 212), "dirt": 0.15},
+            "pants": {"style": "paint_splatter", "base": (220, 224, 228), "knee": (196, 200, 206), "dirt": 0.25},
+            "shorts": {"style": "paint_splatter", "base": (222, 226, 230), "accent": (196, 202, 208), "dirt": 0.18},
+            "boots": {"style": "rubber_mud", "leather": (208, 212, 216), "sole": (44, 48, 54), "mud": 0.30},
+        },
+    },
+    {
+        "num": 25,
+        "id": "plumbing_pipefitter",
+        "name_en": "Pipefitter",
+        "name_ru": "Монтажник трубопроводов",
+        "category": "construction",
+        "head_type": "pipefitter_weldingcap_hardhat",
+        "gear_type": "pipefitter_wrench_rig",
+        "palette": {
+            "primary": (38, 128, 122),       # industrial teal reversed hard hat
+            "secondary": (46, 56, 72),       # slate-navy pipefitter rig
+            "accent": (212, 62, 38),         # heavy pipe-wrench red & welding cap
+            "metal": (182, 188, 194),        # cast-iron wrench & brass fittings
+            "leather": (102, 64, 38),        # rugged leather wrench belt
+            "dark": (30, 34, 38),            # rubber gaskets & straps
+            "stripe": (226, 202, 72),        # brass pressure markings
+        },
+        "clothing": {
+            "flannel": {"style": "work_shirt", "base": (52, 74, 86), "accent": (34, 48, 58), "stripe": False, "dirt": 0.42},
+            "puffer": {"style": "quilted_work", "base": (42, 58, 70), "accent": (36, 118, 112), "stripe": True, "dirt": 0.38},
+            "pants": {"style": "heavy_denim", "base": (44, 54, 68), "knee": (30, 36, 44), "oil": True, "dirt": 0.55},
+            "shorts": {"style": "cargo_work", "base": (50, 62, 76), "accent": (36, 112, 108), "dirt": 0.35},
+            "boots": {"style": "rubber_mud", "leather": (58, 46, 38), "sole": (26, 26, 28), "mud": 0.55},
+        },
+    },
+    # -------------------------------------------------------------------------
+    # HEAVY MACHINERY EXPANSION (26-30)
+    # -------------------------------------------------------------------------
+    {
+        "num": 26,
+        "id": "bulldozer_pilot",
+        "name_en": "Dozer Operator",
+        "name_ru": "Бульдозерист",
+        "category": "heavy_machinery",
+        "head_type": "dozer_cap_earmuffs_shades",
+        "gear_type": "dozer_vest_thermos",
+        "palette": {
+            "primary": (226, 168, 22),       # heavy-equipment golden-amber cap
+            "secondary": (56, 52, 46),       # dusty dark-earth canvas work vest
+            "accent": (234, 178, 26),        # dozer yellow earmuff cups & trim
+            "metal": (186, 190, 196),        # stainless thermos & aviator frames
+            "leather": (94, 62, 36),         # heavy tractor belt
+            "dark": (28, 30, 32),            # dark shades / headband / soot
+            "stripe": (224, 228, 232),       # reflective vest piping
+        },
+        "clothing": {
+            "flannel": {"style": "cat_workshirt", "base": (54, 52, 48), "accent": (224, 168, 24), "stripe": False, "dirt": 0.55},
+            "puffer": {"style": "cat_jacket", "base": (48, 46, 44), "accent": (224, 168, 24), "stripe": True, "dirt": 0.50},
+            "pants": {"style": "work_canvas", "base": (68, 60, 48), "knee": (44, 38, 32), "dirt": 0.65},
+            "shorts": {"style": "cargo_work", "base": (76, 68, 54), "accent": (48, 44, 38), "dirt": 0.45},
+            "boots": {"style": "steel_toe", "leather": (86, 56, 34), "sole": (26, 24, 24), "mud": 0.68},
+        },
+    },
+    {
+        "num": 27,
+        "id": "dump_convoy_lead",
+        "name_en": "Heavy Haul Escort",
+        "name_ru": "Сопровождение негабарита",
+        "category": "heavy_machinery",
+        "head_type": "escort_cap_strobe_headset",
+        "gear_type": "escort_beacon_vest",
+        "palette": {
+            "primary": (188, 236, 42),       # neon hi-vis lime escort cap
+            "secondary": (238, 128, 24),     # oversize-load safety orange vest
+            "accent": (248, 178, 24),        # amber LED strobe beacon dome
+            "metal": (184, 190, 198),        # radio whip antenna & boom
+            "leather": (46, 48, 52),         # utility belt
+            "dark": (28, 32, 38),            # comms headset & strobe mount
+            "stripe": (236, 242, 248),       # prismatic silver reflective tape
+        },
+        "clothing": {
+            "flannel": {"style": "hivis_tee", "base": (42, 48, 56), "accent": (188, 236, 42), "stripe": True, "dirt": 0.22},
+            "puffer": {"style": "hivis_parka", "base": (232, 118, 24), "accent": (36, 42, 50), "stripe": True, "dirt": 0.22},
+            "pants": {"style": "hivis_pants", "base": (38, 44, 52), "knee": (28, 32, 38), "stripe": True, "dirt": 0.30},
+            "shorts": {"style": "cargo_work", "base": (44, 50, 58), "accent": (188, 236, 42), "dirt": 0.22},
+            "boots": {"style": "tactical_boot", "leather": (36, 38, 44), "sole": (24, 26, 30), "mud": 0.30},
+        },
+    },
+    {
+        "num": 28,
+        "id": "fuel_tanker_tech",
+        "name_en": "Fuel Tanker Driver",
+        "name_ru": "Водитель бензовоза",
+        "category": "heavy_machinery",
+        "head_type": "tanker_fr_helmet_goggles",
+        "gear_type": "tanker_hazmat_harness",
+        "palette": {
+            "primary": (198, 34, 34),        # petrochem FR red safety helmet
+            "secondary": (38, 52, 78),       # Nomex FR dark-navy harness
+            "accent": (238, 178, 28),        # flammable-placard amber trim
+            "metal": (192, 198, 204),        # grounding clamps & visor pivots
+            "leather": (74, 48, 34),         # FR work belt
+            "dark": (28, 32, 38),            # visor frame, goggles & gaskets
+            "stripe": (234, 238, 244),       # high-contrast FR reflective tape
+        },
+        "clothing": {
+            "flannel": {"style": "fr_canvas", "base": (36, 52, 82), "accent": (192, 36, 36), "stripe": True, "dirt": 0.25},
+            "puffer": {"style": "arc_uniform", "base": (32, 46, 74), "accent": (196, 36, 36), "stripe": True, "dirt": 0.22},
+            "pants": {"style": "hivis_pants", "base": (32, 44, 68), "knee": (24, 32, 50), "stripe": True, "oil": True, "dirt": 0.35},
+            "shorts": {"style": "cargo_work", "base": (38, 50, 76), "accent": (188, 38, 38), "dirt": 0.25},
+            "boots": {"style": "steel_toe", "leather": (42, 36, 36), "sole": (24, 24, 26), "mud": 0.35},
+        },
+    },
+    {
+        "num": 29,
+        "id": "grader_finisher",
+        "name_en": "Motor Grader Op",
+        "name_ru": "Грейдерист",
+        "category": "heavy_machinery",
+        "head_type": "grader_visor_cap_sunglasses",
+        "gear_type": "grader_laser_rig",
+        "palette": {
+            "primary": (44, 108, 178),       # highway-dept royal blue cap
+            "secondary": (226, 214, 44),     # hi-vis grade-checker yellow rig
+            "accent": (234, 96, 28),         # laser-receiver target orange
+            "metal": (188, 194, 200),        # laser bracket & survey hardware
+            "leather": (82, 58, 40),         # belt
+            "dark": (30, 34, 40),            # sport sunglasses & dust buff
+            "stripe": (232, 238, 244),       # silver reflective piping
+        },
+        "clothing": {
+            "flannel": {"style": "tech_jacket", "base": (46, 86, 138), "accent": (224, 208, 42), "stripe": True, "dirt": 0.35},
+            "puffer": {"style": "hivis_parka", "base": (40, 74, 122), "accent": (226, 210, 44), "stripe": True, "dirt": 0.32},
+            "pants": {"style": "work_canvas", "base": (68, 66, 62), "knee": (46, 46, 44), "dust": True, "dirt": 0.50},
+            "shorts": {"style": "cargo_work", "base": (74, 72, 68), "accent": (46, 92, 152), "dirt": 0.35},
+            "boots": {"style": "hiking_work", "leather": (86, 62, 42), "sole": (32, 32, 34), "dust": True, "mud": 0.45},
+        },
+    },
+    {
+        "num": 30,
+        "id": "crawler_crane_chief",
+        "name_en": "Heavy Lift Chief",
+        "name_ru": "Бригадир тяжёлого крана",
+        "category": "heavy_machinery",
+        "head_type": "cranechief_white_comms",
+        "gear_type": "cranechief_rigging_vest",
+        "palette": {
+            "primary": (238, 240, 244),      # supervisor white brimless helmet
+            "secondary": (42, 52, 68),       # heavy-lift navy rigging vest
+            "accent": (232, 148, 24),        # signal amber-gold crown & trim
+            "metal": (196, 202, 208),        # shackles, boom mic & UHF whip
+            "leather": (64, 50, 40),         # utility belt
+            "dark": (26, 30, 36),            # dual-ear intercom & chinstrap
+            "stripe": (236, 242, 248),       # white/silver command reflectors
+        },
+        "clothing": {
+            "flannel": {"style": "tech_jacket", "base": (42, 54, 76), "accent": (232, 152, 28), "stripe": True, "dirt": 0.18},
+            "puffer": {"style": "tech_jacket", "base": (36, 46, 66), "accent": (232, 152, 28), "stripe": True, "dirt": 0.18},
+            "pants": {"style": "hivis_pants", "base": (40, 46, 56), "knee": (28, 32, 40), "stripe": True, "dirt": 0.28},
+            "shorts": {"style": "cargo_work", "base": (48, 54, 64), "accent": (226, 148, 28), "dirt": 0.20},
+            "boots": {"style": "steel_toe", "leather": (44, 38, 36), "sole": (26, 26, 28), "mud": 0.28},
+        },
+    },
+    # -------------------------------------------------------------------------
+    # SPECIALIST EXPANSION (31-35)
+    # -------------------------------------------------------------------------
+    {
+        "num": 31,
+        "id": "hazmat_decon",
+        "name_en": "Hazmat Responder",
+        "name_ru": "Специалист химзащиты",
+        "category": "specialist",
+        "head_type": "hazmat_hood_gasmask",
+        "gear_type": "hazmat_scba_pack",
+        "palette": {
+            "primary": (238, 208, 28),       # sealed yellow Tychem hazmat hood
+            "secondary": (234, 202, 24),     # chemical yellow SCBA shroud
+            "accent": (222, 74, 26),         # biohazard orange valves & rings
+            "metal": (182, 188, 194),        # SCBA regulator & emitter grille
+            "leather": (42, 44, 48),         # chemical-resistant neoprene straps
+            "dark": (26, 28, 32),            # butyl full-face gas mask & filter
+            "stripe": (232, 236, 240),       # silver decon reflective tape
+        },
+        "clothing": {
+            "flannel": {"style": "hazmat_suit", "base": (236, 204, 26), "accent": (30, 32, 36), "stripe": True, "dirt": 0.10},
+            "puffer": {"style": "hazmat_suit", "base": (232, 198, 24), "accent": (30, 32, 36), "stripe": True, "dirt": 0.10},
+            "pants": {"style": "hazmat_suit", "base": (234, 202, 26), "knee": (34, 36, 40), "stripe": True, "dirt": 0.15},
+            "shorts": {"style": "hazmat_suit", "base": (234, 202, 26), "accent": (34, 36, 40), "dirt": 0.12},
+            "boots": {"style": "rubber_mud", "leather": (218, 188, 24), "sole": (26, 28, 30), "mud": 0.20},
+        },
+    },
+    {
+        "num": 32,
+        "id": "hydraulic_tech",
+        "name_en": "Hydraulic Specialist",
+        "name_ru": "Мастер-гидравлик",
+        "category": "specialist",
+        "head_type": "hydraulic_bumpcap_loupe",
+        "gear_type": "hydraulic_gauge_rig",
+        "palette": {
+            "primary": (34, 72, 118),        # precision steel-blue bump cap
+            "secondary": (46, 54, 64),       # oil-resistant slate gauge vest
+            "accent": (234, 152, 28),        # brass hydraulic fittings & bezel
+            "metal": (196, 202, 210),        # chrome pressure gauges & LED body
+            "leather": (74, 52, 38),         # tool belt
+            "dark": (28, 30, 34),            # rubber hose seals & loupe barrel
+            "stripe": (226, 232, 238),       # gauge faces & cap piping
+        },
+        "clothing": {
+            "flannel": {"style": "oil_chambray", "base": (44, 68, 102), "accent": (30, 42, 62), "oil": True, "dirt": 0.45},
+            "puffer": {"style": "tech_jacket", "base": (38, 56, 86), "accent": (228, 148, 28), "oil": True, "stripe": True, "dirt": 0.40},
+            "pants": {"style": "heavy_denim", "base": (38, 48, 66), "knee": (26, 30, 38), "oil": True, "dirt": 0.55},
+            "shorts": {"style": "cargo_work", "base": (44, 54, 72), "accent": (218, 144, 28), "oil": True, "dirt": 0.40},
+            "boots": {"style": "steel_toe", "leather": (48, 38, 34), "sole": (24, 24, 26), "mud": 0.50},
+        },
+    },
+    {
+        "num": 33,
+        "id": "mine_rescue_captain",
+        "name_en": "Mine Rescue",
+        "name_ru": "Горноспасатель",
+        "category": "specialist",
+        "head_type": "minerescue_red_helmet_lamp",
+        "gear_type": "minerescue_rebreather_pack",
+        "palette": {
+            "primary": (196, 28, 32),        # mine-rescue crimson helmet
+            "secondary": (48, 52, 58),       # soot-resistant rebreather pack
+            "accent": (238, 198, 34),        # mine-rescue gold chevrons & trim
+            "metal": (192, 198, 204),        # twin lamp bezels & O2 valves
+            "leather": (54, 42, 36),         # harness straps
+            "dark": (26, 28, 32),            # rubber edging, cable & frame
+            "stripe": (236, 240, 246),       # luminous rescue stripes
+        },
+        "clothing": {
+            "flannel": {"style": "rescue_turnout", "base": (52, 56, 64), "accent": (196, 30, 34), "stripe": True, "dirt": 0.45},
+            "puffer": {"style": "rescue_turnout", "base": (168, 28, 32), "accent": (236, 198, 34), "stripe": True, "dirt": 0.40},
+            "pants": {"style": "hivis_pants", "base": (44, 48, 54), "knee": (30, 32, 36), "stripe": True, "dirt": 0.55},
+            "shorts": {"style": "cargo_work", "base": (50, 54, 60), "accent": (186, 32, 36), "dirt": 0.40},
+            "boots": {"style": "rubber_mud", "leather": (40, 38, 38), "sole": (24, 24, 26), "mud": 0.65},
+        },
+    },
+    {
+        "num": 34,
+        "id": "site_security",
+        "name_en": "Quarry Security",
+        "name_ru": "Охрана карьера",
+        "category": "specialist",
+        "head_type": "security_patrol_cap_earpiece",
+        "gear_type": "security_patrol_vest",
+        "palette": {
+            "primary": (32, 42, 62),         # dark-navy security patrol cap
+            "secondary": (34, 40, 52),       # tactical patrol vest
+            "accent": (218, 178, 52),        # gold cap braid & badge trim
+            "metal": (204, 182, 86),         # polished brass shield badge
+            "leather": (36, 36, 40),         # black duty belt
+            "dark": (24, 26, 30),            # glossy visor & earpiece
+            "stripe": (226, 232, 240),       # silver acoustic coil & piping
+        },
+        "clothing": {
+            "flannel": {"style": "work_shirt", "base": (44, 58, 86), "accent": (28, 36, 54), "stripe": False, "dirt": 0.12},
+            "puffer": {"style": "tech_jacket", "base": (30, 38, 56), "accent": (214, 176, 56), "stripe": True, "dirt": 0.12},
+            "pants": {"style": "work_canvas", "base": (32, 38, 52), "knee": (24, 28, 40), "dirt": 0.18},
+            "shorts": {"style": "cargo_work", "base": (36, 42, 56), "accent": (26, 30, 42), "dirt": 0.15},
+            "boots": {"style": "tactical_boot", "leather": (28, 28, 32), "sole": (20, 20, 22), "mud": 0.20},
+        },
+    },
+    {
+        "num": 35,
+        "id": "geologist_core",
+        "name_en": "Site Geologist",
+        "name_ru": "Инженер-геолог",
+        "category": "specialist",
+        "head_type": "geologist_pith_sunhat",
+        "gear_type": "geologist_sample_pack",
+        "palette": {
+            "primary": (196, 178, 138),      # khaki cork pith sun helmet
+            "secondary": (122, 108, 82),     # canvas field sample pack
+            "accent": (146, 86, 46),         # saddle-tan puggaree hatband
+            "metal": (196, 172, 92),         # brass hand-lens loupe & hammer
+            "leather": (108, 68, 38),        # field leather straps
+            "dark": (42, 40, 36),            # lens bezel & dark trim
+            "stripe": (228, 218, 192),       # sample tag labels
+        },
+        "clothing": {
+            "flannel": {"style": "field_shirt", "base": (166, 152, 122), "accent": (118, 102, 76), "stripe": False, "dirt": 0.35},
+            "puffer": {"style": "quilted_work", "base": (132, 114, 86), "accent": (92, 74, 52), "stripe": False, "dirt": 0.30},
+            "pants": {"style": "work_canvas", "base": (112, 98, 76), "knee": (84, 72, 54), "dust": True, "dirt": 0.50},
+            "shorts": {"style": "cargo_work", "base": (138, 124, 96), "accent": (98, 86, 64), "dirt": 0.35},
+            "boots": {"style": "hiking_work", "leather": (118, 82, 48), "sole": (38, 34, 30), "dust": True, "mud": 0.50},
+        },
+    },
+    # -------------------------------------------------------------------------
+    # EXPEDITION EXPANSION (36-40)
+    # -------------------------------------------------------------------------
+    {
+        "num": 36,
+        "id": "swamp_recovery",
+        "name_en": "Swamp Recovery",
+        "name_ru": "Эвакуатор болот",
+        "category": "expedition",
+        "head_type": "swamp_souwester_rainhat",
+        "gear_type": "swamp_wader_winch_rig",
+        "palette": {
+            "primary": (226, 178, 30),       # storm-yellow oilskin sou'wester
+            "secondary": (64, 78, 56),       # olive neoprene marsh waders
+            "accent": (216, 88, 28),         # recovery tow-strap rescue orange
+            "metal": (176, 182, 188),        # winch hook & steel shackles
+            "leather": (72, 54, 38),         # waterproof belt
+            "dark": (32, 36, 34),            # rubber lining & chin ties
+            "stripe": (228, 234, 238),       # marine reflective strip
+        },
+        "clothing": {
+            "flannel": {"style": "work_shirt", "base": (68, 82, 62), "accent": (46, 56, 42), "stripe": False, "dirt": 0.55},
+            "puffer": {"style": "hivis_parka", "base": (214, 168, 32), "accent": (46, 58, 44), "stripe": True, "dirt": 0.45},
+            "pants": {"style": "work_canvas", "base": (56, 68, 50), "knee": (38, 44, 34), "dirt": 0.75},
+            "shorts": {"style": "cargo_work", "base": (64, 76, 56), "accent": (42, 50, 38), "dirt": 0.55},
+            "boots": {"style": "rubber_mud", "leather": (46, 56, 42), "sole": (26, 26, 24), "mud": 0.85},
+        },
+    },
+    {
+        "num": 37,
+        "id": "taiga_trapper",
+        "name_en": "Taiga Forester",
+        "name_ru": "Таёжный егерь",
+        "category": "expedition",
+        "head_type": "taiga_fur_cap_earflaps",
+        "gear_type": "taiga_canvas_rucksack",
+        "palette": {
+            "primary": (92, 68, 46),         # warm Siberian brown fur treukh
+            "secondary": (62, 76, 52),       # waxed taiga-green canvas pack
+            "accent": (156, 118, 76),        # frosted fur flap trim
+            "metal": (176, 168, 128),        # aged brass goggle rims & axe
+            "leather": (94, 58, 34),         # oiled rawhide crown & straps
+            "dark": (34, 36, 32),            # dark pine webbing & ties
+            "stripe": (206, 184, 138),       # canvas bedroll ties
+        },
+        "clothing": {
+            "flannel": {"style": "taiga_camo", "base": (56, 76, 48), "accent": (92, 68, 46), "dirt": 0.40},
+            "puffer": {"style": "taiga_camo", "base": (52, 70, 46), "accent": (88, 64, 44), "dirt": 0.35},
+            "pants": {"style": "taiga_camo", "base": (54, 72, 46), "knee": (64, 52, 38), "dirt": 0.55},
+            "shorts": {"style": "taiga_camo", "base": (60, 78, 52), "accent": (82, 64, 44), "dirt": 0.40},
+            "boots": {"style": "logger_boot", "leather": (84, 52, 30), "sole": (28, 26, 24), "mud": 0.65},
+        },
+    },
+    {
+        "num": 38,
+        "id": "mountain_driller",
+        "name_en": "Alpine Climber",
+        "name_ru": "Горный альпинист",
+        "category": "expedition",
+        "head_type": "alpine_helmet_goggles_buff",
+        "gear_type": "alpine_rope_pack",
+        "palette": {
+            "primary": (38, 176, 186),       # glacier turquoise alpine helmet
+            "secondary": (48, 56, 68),       # slate technical alpine pack
+            "accent": (238, 112, 36),        # alpine rescue orange rope & clips
+            "metal": (194, 200, 208),        # carabiners & rock anchors
+            "leather": (58, 54, 52),         # harness lash tabs
+            "dark": (28, 34, 42),            # thermal buff & goggle frame
+            "stripe": (234, 240, 246),       # glacier white reflectors
+        },
+        "clothing": {
+            "flannel": {"style": "tech_jacket", "base": (44, 62, 78), "accent": (38, 174, 184), "stripe": True, "dirt": 0.22},
+            "puffer": {"style": "polar_parka", "base": (36, 152, 162), "accent": (32, 38, 46), "stripe": True, "frost": True, "dirt": 0.18},
+            "pants": {"style": "snow_pants", "base": (42, 48, 56), "knee": (28, 32, 38), "frost": True, "dirt": 0.25},
+            "shorts": {"style": "cargo_work", "base": (48, 54, 62), "accent": (38, 166, 176), "dirt": 0.20},
+            "boots": {"style": "arctic_boot", "leather": (46, 50, 56), "sole": (228, 108, 34), "frost": True, "mud": 0.25},
+        },
+    },
+    {
+        "num": 39,
+        "id": "desert_hauler",
+        "name_en": "Desert Convoy",
+        "name_ru": "Водитель пустыни",
+        "category": "expedition",
+        "head_type": "desert_keffiyeh_goggles",
+        "gear_type": "desert_hydration_rig",
+        "palette": {
+            "primary": (216, 198, 158),      # sand-beige woven keffiyeh wrap
+            "secondary": (168, 146, 108),    # coyote-tan hydration carrier
+            "accent": (156, 76, 46),         # desert rust shemagh weave
+            "metal": (186, 168, 114),        # sandblasted brass hardware
+            "leather": (118, 82, 48),        # sun-baked camel leather
+            "dark": (48, 42, 36),            # braided agal cord & sand goggles
+            "stripe": (232, 220, 192),       # bleached desert trim
+        },
+        "clothing": {
+            "flannel": {"style": "field_shirt", "base": (182, 164, 130), "accent": (136, 118, 88), "dust": True, "dirt": 0.40},
+            "puffer": {"style": "quilted_work", "base": (154, 134, 102), "accent": (106, 88, 64), "dust": True, "dirt": 0.35},
+            "pants": {"style": "work_canvas", "base": (156, 140, 108), "knee": (122, 106, 78), "dust": True, "dirt": 0.50},
+            "shorts": {"style": "cargo_work", "base": (164, 148, 114), "accent": (124, 108, 82), "dust": True, "dirt": 0.35},
+            "boots": {"style": "hiking_work", "leather": (146, 118, 82), "sole": (52, 46, 38), "dust": True, "mud": 0.45},
+        },
+    },
+    {
+        "num": 40,
+        "id": "night_watch_rover",
+        "name_en": "Night Shift Ops",
+        "name_ru": "Ночная смена",
+        "category": "expedition",
+        "head_type": "nightshift_beanie_dual_lamp",
+        "gear_type": "nightshift_reflex_pack",
+        "palette": {
+            "primary": (30, 34, 42),         # midnight-black fleece watch beanie
+            "secondary": (34, 40, 50),       # stealth dark-charcoal reflex pack
+            "accent": (68, 224, 198),        # high-vis cyan LED bar accents
+            "metal": (186, 194, 204),        # twin aluminum floodlight barrels
+            "leather": (40, 44, 52),         # matte black harness straps
+            "dark": (22, 24, 30),            # lamp bridge & rear battery pack
+            "stripe": (224, 240, 248),       # bright silver-blue 3M reflex tape
+        },
+        "clothing": {
+            "flannel": {"style": "tech_jacket", "base": (32, 38, 48), "accent": (64, 212, 190), "stripe": True, "dirt": 0.18},
+            "puffer": {"style": "hivis_parka", "base": (28, 34, 44), "accent": (64, 212, 190), "stripe": True, "dirt": 0.18},
+            "pants": {"style": "hivis_pants", "base": (30, 34, 42), "knee": (22, 26, 32), "stripe": True, "dirt": 0.25},
+            "shorts": {"style": "cargo_work", "base": (34, 38, 46), "accent": (64, 212, 190), "dirt": 0.20},
+            "boots": {"style": "tactical_boot", "leather": (28, 30, 36), "sole": (20, 22, 26), "mud": 0.25},
+        },
+    },
 ]
 
-assert len(SKINS) == 20
-assert len({s["id"] for s in SKINS}) == 20
+assert len(SKINS) == 40
+assert len({s["id"] for s in SKINS}) == 40

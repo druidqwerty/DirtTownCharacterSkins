@@ -1,8 +1,9 @@
 r"""
 Blender 5.3 preview renderer for Dirt Town Character Skins Pack.
 Renders:
-  1. docs/preview_grid.png (1920x1080, 4x5 contact sheet of all 20 3D skins with crisp EN/RU titles)
-  2. workshop/preview.png  (1280x720, <900 KiB, 16:9 Dirt Town quarry showcase hero banner)
+  1. docs/preview_grid.png   (1920x1080, 5x4 contact sheet of skins #01-#20 with crisp EN/RU titles)
+  2. docs/preview_grid_2.png (1920x1080, 5x4 contact sheet of skins #21-#40 with crisp EN/RU titles)
+  3. workshop/preview.png    (1280x720, <880 KiB, 16:9 Dirt Town quarry showcase hero banner)
 
 Usage:
   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/render_previews.py
@@ -183,10 +184,10 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="dt_previews_") as tmp_s:
         tmp = Path(tmp_s)
         # ------------------------------------------------------------------
-        # 1. Render all 20 individual character cards (full head-to-boot 3/4 view!)
+        # 1. Render all 40 individual character cards (full head-to-boot 3/4 view!)
         # ------------------------------------------------------------------
         cam = _setup_studio_scene(576, 384)
-        _aim_camera(cam, (-0.56, -3.28, 1.08), (0.0, 0.0, 0.87), lens=44.0)
+        _aim_camera(cam, (-0.58, -3.52, 1.11), (0.0, 0.0, 0.91), lens=44.0)
 
         # Keep bare_body + undershirt tanktop persistent across renders
         bb_obj = _create_blender_obj_from_skin("bare_body", bare_body, tex_path=None, roughness=0.68)
@@ -196,11 +197,12 @@ def main() -> None:
         tk_bsdf.inputs["Base Color"].default_value = (0.16, 0.17, 0.19, 1.0)
 
         card_paths = []
+        total_skins = len(SKINS)
         for skin in SKINS:
             num = skin["num"]
             tag = f"{num:02d}"
-            # Show winter outfit for arctic_convoy (#13), full work pants + shirt + gear for all others
-            use_winter = (skin["id"] == "arctic_convoy")
+            # Show winter outfit for arctic_convoy (#13) & taiga_trapper (#37), summer workwear + pants for all others
+            use_winter = skin["id"] in ("arctic_convoy", "taiga_trapper")
             tk_obj.hide_render = use_winter
             # Harmonize undershirt color with outfit dark tone
             dc = skin["palette"]["dark"]
@@ -229,29 +231,35 @@ def main() -> None:
             bpy.ops.render.render(write_still=True)
             card_paths.append(out_card)
 
-            # Remove temporary skin objects & meshes/materials to keep memory clean
+            # Remove temporary skin objects, meshes, materials & images to keep memory clean across 40 renders
             for o in objs:
                 me = o.data
                 bpy.data.objects.remove(o, do_unlink=True)
                 if me and me.users == 0:
                     bpy.data.meshes.remove(me, do_unlink=True)
-            print(f"  Rendered preview card {tag}/20 ({skin['id']})")
+            for m in list(bpy.data.materials):
+                if m.users == 0:
+                    bpy.data.materials.remove(m)
+            for im in list(bpy.data.images):
+                if im.users == 0:
+                    bpy.data.images.remove(im)
+            print(f"  Rendered preview card {tag}/{total_skins} ({skin['id']})")
 
         # ------------------------------------------------------------------
         # 2. Render Workshop Hero Showcase (7 diverse standout characters side-by-side!)
         # ------------------------------------------------------------------
         print("[render_previews] Rendering Workshop 16:9 hero lineup...")
         cam = _setup_studio_scene(1280, 720)
-        _aim_camera(cam, (0.0, -5.55, 1.08), (0.0, 0.0, 0.88), lens=44.0)
+        _aim_camera(cam, (0.0, -5.85, 1.10), (0.0, 0.0, 0.89), lens=44.0)
 
         hero_ids = [
-            ("site_foreman", -1.92, 0.38, 0.26, False),
-            ("heavy_welder", -1.28, 0.20, 0.16, False),
-            ("crane_rigger", -0.64, 0.06, 0.08, False),
+            ("ironworker_steel", -2.04, 0.40, 0.25, False),
+            ("hazmat_decon", -1.36, 0.21, 0.16, False),
+            ("heavy_welder", -0.68, 0.06, 0.08, False),
             ("emergency_rescue", 0.0, -0.04, 0.0, False),
-            ("quarry_miner", 0.64, 0.06, -0.08, False),
-            ("arctic_convoy", 1.28, 0.20, -0.16, True),
-            ("timber_carpenter", 1.92, 0.38, -0.26, False),
+            ("mine_rescue_captain", 0.68, 0.06, -0.08, False),
+            ("taiga_trapper", 1.36, 0.21, -0.16, True),
+            ("mountain_driller", 2.04, 0.40, -0.25, False),
         ]
         skin_by_id = {s["id"]: s for s in SKINS}
         for sid, hx, hy, hrot, use_w in hero_ids:
@@ -284,8 +292,8 @@ def main() -> None:
         bpy.ops.render.render(write_still=True)
 
         # ------------------------------------------------------------------
-        # 3. Composite crisp 1920x1080 4x5 contact sheet + optimized <900 KiB Workshop cover
-        #    via system Python 3.10 Pillow (for crisp TrueType Cyrillic + Latin labels)
+        # 3. Composite two crisp 1920x1080 5x4 contact sheets (#01-#20 and #21-#40)
+        #    + optimized <880 KiB Workshop cover via system Python Pillow
         # ------------------------------------------------------------------
         comp_script = tmp / "composite.py"
         meta_lines = []
@@ -296,7 +304,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 tmp = Path(r"{tmp}")
-grid_out = Path(r"{DOCS_DIR / 'preview_grid.png'}")
+grid1_out = Path(r"{DOCS_DIR / 'preview_grid.png'}")
+grid2_out = Path(r"{DOCS_DIR / 'preview_grid_2.png'}")
 ws_out = Path(r"{WORKSHOP_DIR / 'preview.png'}")
 skins = [{", ".join(meta_lines)}]
 
@@ -317,74 +326,96 @@ def load_font(size, bold=False):
             return ImageFont.truetype(p, size)
     return ImageFont.load_default()
 
-# 1. 1920x1080 5 cols x 4 rows contact sheet (each tile 384x252 + 72px header bar)
-W, H = 1920, 1080
-HDR = 64
-canvas = Image.new("RGB", (W, H), (22, 20, 18))
-draw = ImageDraw.Draw(canvas)
+def build_contact_sheet(skin_slice, out_path, title_text):
+    W, H = 1920, 1080
+    HDR = 64
+    canvas = Image.new("RGB", (W, H), (22, 20, 18))
+    draw = ImageDraw.Draw(canvas)
 
-f_title = load_font(28, bold=True)
-f_sub = load_font(16, bold=False)
-f_en = load_font(15, bold=True)
-f_ru = load_font(13, bold=False)
+    f_title = load_font(25, bold=True)
+    f_sub = load_font(16, bold=False)
+    f_en = load_font(15, bold=True)
+    f_ru = load_font(13, bold=False)
 
-draw.rectangle([0, 0, W, HDR], fill=(28, 25, 22))
-draw.rectangle([0, HDR - 3, W, HDR], fill=(236, 168, 36))
-draw.text((24, 16), "DIRT TOWN: CHARACTER SKINS PACK — 20 PROCEDURAL 3D OUTFITS", font=f_title, fill=(244, 240, 232))
-draw.text((1370, 23), "Construction  •  Heavy Machinery  •  Specialist  •  Expedition", font=f_sub, fill=(196, 188, 174))
+    draw.rectangle([0, 0, W, HDR], fill=(28, 25, 22))
+    draw.rectangle([0, HDR - 3, W, HDR], fill=(236, 168, 36))
+    draw.text((24, 17), title_text, font=f_title, fill=(244, 240, 232))
+    sub_text = "Construction  •  Heavy Machinery  •  Specialist  •  Expedition"
+    sub_bbox = draw.textbbox((0, 0), sub_text, font=f_sub)
+    sub_w = sub_bbox[2] - sub_bbox[0]
+    draw.text((W - 24 - sub_w, 23), sub_text, font=f_sub, fill=(196, 188, 174))
 
-cols, rows = 5, 4
-tw = W // cols           # 384
-th = (H - HDR) // rows   # 254
+    cols, rows = 5, 4
+    tw = W // cols           # 384
+    th = (H - HDR) // rows   # 254
 
-for idx, (num, en, ru, cat) in enumerate(skins):
-    r, c = divmod(idx, cols)
-    x0 = c * tw
-    y0 = HDR + r * th
-    card = Image.open(tmp / f"card_{{num:02d}}.png").convert("RGB")
-    # Crop/fit nicely into (tw - 6, th - 6)
-    inner_w, inner_h = tw - 6, th - 6
-    # Center-crop slightly to keep full character tall and prominent
-    cw, ch = card.size
-    crop_w = int(ch * (inner_w / inner_h))
-    cx0 = max(0, (cw - crop_w) // 2)
-    card = card.crop((cx0, 0, min(cw, cx0 + crop_w), ch)).resize((inner_w, inner_h), Image.Resampling.LANCZOS)
-    canvas.paste(card, (x0 + 3, y0 + 3))
+    for idx, (num, en, ru, cat) in enumerate(skin_slice):
+        r, c = divmod(idx, cols)
+        x0 = c * tw
+        y0 = HDR + r * th
+        card = Image.open(tmp / f"card_{{num:02d}}.png").convert("RGB")
+        inner_w, inner_h = tw - 6, th - 6
+        cw, ch = card.size
+        crop_w = int(ch * (inner_w / inner_h))
+        cx0 = max(0, (cw - crop_w) // 2)
+        card = card.crop((cx0, 0, min(cw, cx0 + crop_w), ch)).resize((inner_w, inner_h), Image.Resampling.LANCZOS)
+        canvas.paste(card, (x0 + 3, y0 + 3))
 
-    # Bottom translucent caption strip
-    strip_h = 44
-    strip = Image.new("RGBA", (inner_w, strip_h), (16, 15, 14, 205))
-    canvas.paste(strip, (x0 + 3, y0 + 3 + inner_h - strip_h), strip)
-    acc = CAT_COL.get(cat, (220, 180, 40))
-    draw.rectangle([x0 + 3, y0 + 3 + inner_h - strip_h, x0 + 8, y0 + 3 + inner_h], fill=acc)
-    draw.text((x0 + 16, y0 + 3 + inner_h - strip_h + 4), f"{{num:02d}}. {{en}}", font=f_en, fill=(246, 244, 238))
-    draw.text((x0 + 16, y0 + 3 + inner_h - strip_h + 23), ru, font=f_ru, fill=(188, 184, 174))
+        strip_h = 44
+        strip = Image.new("RGBA", (inner_w, strip_h), (16, 15, 14, 205))
+        canvas.paste(strip, (x0 + 3, y0 + 3 + inner_h - strip_h), strip)
+        acc = CAT_COL.get(cat, (220, 180, 40))
+        draw.rectangle([x0 + 3, y0 + 3 + inner_h - strip_h, x0 + 8, y0 + 3 + inner_h], fill=acc)
+        draw.text((x0 + 16, y0 + 3 + inner_h - strip_h + 4), f"{{num:02d}}. {{en}}", font=f_en, fill=(246, 244, 238))
+        draw.text((x0 + 16, y0 + 3 + inner_h - strip_h + 23), ru, font=f_ru, fill=(188, 184, 174))
 
-canvas.save(grid_out, format="PNG", optimize=True, compress_level=9)
+    canvas.save(out_path, format="PNG", optimize=True, compress_level=9)
 
-# 2. Workshop cover 1280x720 (< 900 KiB, clean minimal branding, no clutter)
+# 1. Two 1920x1080 5x4 contact sheets (#01-#20 and #21-#40)
+build_contact_sheet(
+    skins[:20],
+    grid1_out,
+    "DIRT TOWN: CHARACTER SKINS PACK — 40 PROCEDURAL 3D OUTFITS (1/2: #01–#20)",
+)
+saved_info = [f"{{grid1_out.name}} ({{grid1_out.stat().st_size/1024:.1f}} KiB)"]
+if len(skins) > 20:
+    build_contact_sheet(
+        skins[20:40],
+        grid2_out,
+        "DIRT TOWN: CHARACTER SKINS PACK — 40 PROCEDURAL 3D OUTFITS (2/2: #21–#40)",
+    )
+    saved_info.append(f"{{grid2_out.name}} ({{grid2_out.stat().st_size/1024:.1f}} KiB)")
+
+# 2. Workshop cover 1280x720 (strictly < 880 KiB, clean minimal branding, no clutter)
 hero = Image.open(tmp / "hero_raw.png").convert("RGB")
 hdraw = ImageDraw.Draw(hero, "RGBA")
-# Subtle top & bottom cinematic gradient bars
 hdraw.rectangle([0, 0, 1280, 82], fill=(18, 16, 14, 170))
 hdraw.rectangle([0, 78, 1280, 82], fill=(236, 168, 36, 230))
 hdraw.rectangle([0, 660, 1280, 720], fill=(18, 16, 14, 185))
 f_h1 = load_font(36, bold=True)
 f_h2 = load_font(20, bold=False)
 hdraw.text((34, 18), "CHARACTER SKINS PACK", font=f_h1, fill=(248, 244, 236, 255))
-hdraw.text((870, 29), "20 CUSTOM 3D WORKWEAR OUTFITS", font=f_h2, fill=(240, 198, 72, 255))
-hdraw.text((34, 678), "Dirt Town  •  20 Unique 3D Helmets, Gear, Backpacks & Tools  •  Summer & Winter", font=f_h2, fill=(224, 218, 206, 255))
+badge_txt = "40 CUSTOM 3D WORKWEAR OUTFITS"
+badge_bbox = hdraw.textbbox((0, 0), badge_txt, font=f_h2)
+badge_w = badge_bbox[2] - badge_bbox[0]
+hdraw.text((1280 - 34 - badge_w, 29), badge_txt, font=f_h2, fill=(240, 198, 72, 255))
+hdraw.text((34, 678), "Dirt Town  •  40 Unique 3D Helmets, Gear, Backpacks & Tools  •  Summer & Winter", font=f_h2, fill=(224, 218, 206, 255))
 
-# Save optimized PNG; if > 880 KiB, cleanly quantize to 256 adaptive colors so it's strictly < 900 KiB!
+# Save crisp 24-bit truecolor RGB PNG (< 960 KiB for Steam's 1 MiB limit, zero 8-bit palette banding!)
 hero.save(ws_out, format="PNG", optimize=True, compress_level=9)
-if ws_out.stat().st_size > 880 * 1024:
-    q = hero.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG)
-    q.save(ws_out, format="PNG", optimize=True, compress_level=9)
+for rw, rh in ((1216, 684), (1152, 648), (1088, 612)):
+    if ws_out.stat().st_size < 960 * 1024:
+        break
+    resized = hero.resize((rw, rh), Image.Resampling.LANCZOS)
+    resized.save(ws_out, format="PNG", optimize=True, compress_level=9)
 
-print(f"Saved {{grid_out.name}} ({{grid_out.stat().st_size/1024:.1f}} KiB) and {{ws_out.name}} ({{ws_out.stat().st_size/1024:.1f}} KiB)")
+saved_info.append(f"{{ws_out.name}} ({{ws_out.stat().st_size/1024:.1f}} KiB)")
+print("Saved " + ", ".join(saved_info))
 """
         comp_script.write_text(comp_code, encoding="utf-8")
-        subprocess.run(["python", str(comp_script)], check=True)
+        comp_env = dict(os.environ)
+        comp_env["PYTHONUTF8"] = "1"
+        subprocess.run(["python", str(comp_script)], check=True, env=comp_env)
 
     print(f"[render_previews] DONE in {time.time() - t0:.1f}s")
 

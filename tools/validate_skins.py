@@ -83,6 +83,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Validate Dirt Town Character Skins assets")
     ap.add_argument("--assets-dir", type=Path, default=ASSETS_DIR)
     ap.add_argument("--data-pack", type=Path, default=DEFAULT_DATA_PACK)
+    ap.add_argument("--expected-count", type=int, default=40, help="Expected number of skins in skins.toml (default: 40)")
     ap.add_argument("--ci", action="store_true", help="Skip data.pack bare_body.skin byte comparison")
     args = ap.parse_args()
 
@@ -97,8 +98,8 @@ def main() -> int:
     version, skins = parse_skins_toml(toml_path)
     if not version:
         errors.append("skins.toml missing top-level version")
-    if len(skins) != 20:
-        errors.append(f"Expected exactly 20 skins in skins.toml, found {len(skins)}")
+    if len(skins) != args.expected_count:
+        errors.append(f"Expected exactly {args.expected_count} skins in skins.toml, found {len(skins)}")
 
     seen_ids = set()
     ref_skins: set[Path] = set()

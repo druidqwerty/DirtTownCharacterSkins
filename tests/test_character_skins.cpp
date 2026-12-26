@@ -150,14 +150,14 @@ struct TempDirCleanup {
     }
 };
 
-// Test 1: skins.toml parsing (20 skins, UTF-8 Cyrillic, multiline tables, corrupt/duplicate resilience)
+// Test 1: skins.toml parsing & 40-skin avatar.toml injection (UTF-8 Cyrillic, multiline tables, corrupt/duplicate resilience)
 bool Test1_SkinsCatalogParsing() {
-    std::string toml = "\xEF\xBB\xBF# 20 crew outfits catalog\nversion = \"1.0.0\"\n\n";
+    std::string toml = "\xEF\xBB\xBF# 40 crew outfits catalog\nversion = \"1.1.0\"\n\n";
     static constexpr const char* kCategories[4] = {
-        "construction", "machinery", "services", "expedition"
+        "construction", "heavy_machinery", "specialist", "expedition"
     };
 
-    for (int i = 1; i <= 20; ++i) {
+    for (int i = 1; i <= 40; ++i) {
         char buf[640]{};
         _snprintf_s(
             buf, sizeof(buf), _TRUNCATE,
@@ -193,19 +193,58 @@ bool Test1_SkinsCatalogParsing() {
     dtcs::SkinsCatalog cat{};
     std::string err;
     EXPECT_TRUE(dtcs::ParseSkinsCatalogToml(toml, cat, &err), "ParseSkinsCatalogToml should succeed");
-    EXPECT_TRUE(cat.version == "1.0.0", "catalog version mismatch");
-    EXPECT_EQ_U64(cat.skins.size(), 20, "expected exactly 20 valid unique skins");
+    EXPECT_TRUE(cat.version == "1.1.0", "catalog version mismatch");
+    EXPECT_EQ_U64(cat.skins.size(), 40, "expected exactly 40 valid unique skins");
     EXPECT_TRUE(cat.skins[0].id == "crew_01", "first skin id");
     EXPECT_TRUE(cat.skins[0].name_en == "Crew Outfit #01 \"Pro\"", "escaped quotes in name_en");
     EXPECT_TRUE(cat.skins[0].name_ru == "Строитель-монтажник №01", "UTF-8 Cyrillic name_ru");
     EXPECT_TRUE(cat.skins[0].category == "construction", "skin 1 category");
-    EXPECT_TRUE(cat.skins[19].id == "crew_20", "20th skin id");
-    EXPECT_TRUE(cat.skins[19].category == "expedition", "20th skin category");
+    EXPECT_TRUE(cat.skins[39].id == "crew_40", "40th skin id");
+    EXPECT_TRUE(cat.skins[39].name_ru == "Строитель-монтажник №40", "40th skin UTF-8 Cyrillic name_ru");
+    EXPECT_TRUE(cat.skins[39].category == "expedition", "40th skin category");
     EXPECT_EQ_U64(cat.skins[0].summer_garments.size(), 2, "summer_garments count");
     EXPECT_EQ_U64(cat.skins[0].winter_garments.size(), 2, "winter_garments count (multiline)");
     EXPECT_EQ_U64(cat.skins[0].textures.size(), 1, "textures count");
 
-    std::printf("PASS: Test 1 (skins.toml parser: 20 skins, UTF-8 Cyrillic, multiline tables, corrupt/duplicate guards)\n");
+    size_t catCounts[4]{};
+    for (const dtcs::SkinEntry& s : cat.skins) {
+        for (size_t c = 0; c < 4; ++c) {
+            if (s.category == kCategories[c]) {
+                ++catCounts[c];
+                break;
+            }
+        }
+    }
+    for (size_t c = 0; c < 4; ++c) {
+        EXPECT_EQ_U64(catCounts[c], 10, "expected 10 skins per category");
+    }
+
+    // Verify 40-skin avatar.toml injection (3 vanilla + 40 custom = 43 [[figure.outfit]] blocks = 44 total outfits)
+    const std::string vanillaAvatar =
+        "[figure]\n"
+        "file = \"avatar/bare_body.skin\"\n"
+        "[[figure.outfit]]\n"
+        "textures = { \"avatar/flannel.skin\" = \"avatar/flannel_white.png\" }\n"
+        "[[figure.outfit]]\n"
+        "textures = { \"avatar/flannel.skin\" = \"avatar/flannel_green.png\" }\n"
+        "[[figure.outfit]]\n"
+        "garments = { \"avatar/flannel.skin\" = \"avatar/hoodie.skin\" }\n"
+        "[photo_camera]\n"
+        "take_clip = \"Camera_Take\"\n";
+    const std::string injected40 = dtcs::InjectOutfitsIntoAvatarToml(vanillaAvatar, cat);
+    const size_t posPhoto40 = injected40.find("[photo_camera]");
+    const size_t posHead40 = injected40.find("avatar/dtskins/head_40.skin");
+    EXPECT_TRUE(posPhoto40 != std::string::npos, "[photo_camera] preserved in 40-skin injection");
+    EXPECT_TRUE(posHead40 != std::string::npos && posHead40 < posPhoto40, "40th skin inserted before [photo_camera]");
+    size_t injectedBlocks = 0;
+    size_t scanPos = 0;
+    while ((scanPos = injected40.find("[[figure.outfit]]", scanPos)) != std::string::npos) {
+        ++injectedBlocks;
+        scanPos += 17;
+    }
+    EXPECT_EQ_U64(injectedBlocks, 43, "3 vanilla + 40 custom [[figure.outfit]] blocks (44 total outfits)");
+
+    std::printf("PASS: Test 1 (skins.toml parser + 40-skin avatar.toml injection: 44 total outfits, UTF-8 Cyrillic, multiline tables, guards)\n");
     return true;
 }
 

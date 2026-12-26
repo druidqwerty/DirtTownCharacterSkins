@@ -444,7 +444,7 @@ def _shade_tile(
             rib = 0.80 + 0.24 * (0.5 + 0.5 * np.sin(xs * math.pi * 38.0))
             v_stitch = 0.93 + 0.09 * np.sin((ys * 42.0 + np.abs(np.sin(xs * math.pi * 19.0))) * math.pi)
             img = base * (rib * v_stitch)[:, :, None] * (0.88 + 0.18 * n_lo[:, :, None])
-        elif is_head and mat_id == MAT_PRIMARY and pattern not in ("ribbed",):
+        elif is_head and mat_id == MAT_PRIMARY and pattern not in ("ribbed", "canvas", "shemagh", "hazard"):
             # Molded glossy/satin ABS hard hat shell: crown highlight + subtle pebble micro-grain + edge scuffs!
             spec = np.exp(-((ys - 0.30) / 0.26) ** 2) * 0.24
             scuff = np.clip((n_lo - 0.72) * 3.5, 0.0, 1.0) * 0.16
@@ -482,6 +482,19 @@ def _shade_tile(
             elif pattern == "grill":
                 dots = (np.sin(xs * math.pi * 14.0) > 0.35) & (np.sin(ys * math.pi * 14.0) > 0.35)
                 img = np.where(dots[:, :, None], img * 0.45, img)
+            elif pattern == "shemagh":
+                # Authentic woven desert keffiyeh/shemagh geometric check & border weave
+                gx = np.abs(np.sin(xs * math.pi * 22.0))
+                gy = np.abs(np.sin(ys * math.pi * 22.0))
+                diag = np.abs(np.sin((xs + ys) * math.pi * 18.0))
+                weave_pat = ((gx < 0.18) | (gy < 0.18)) | ((gx > 0.72) & (gy > 0.72) & (diag > 0.45))
+                border_band = (ys < 0.10) | (ys > 0.90)
+                img = np.where(weave_pat[:, :, None], accent * 0.58 + base * 0.42, img)
+                img = np.where(border_band[:, :, None], dark_c * 0.45 + accent * 0.55, img)
+            elif pattern == "hazard":
+                # High-contrast diagonal safety warning stripes
+                diag_h = np.sin((xs * 10.0 + ys * 10.0) * math.pi) > 0.0
+                img = np.where(diag_h[:, :, None], accent, dark_c)
 
             # Edge seam stitching on cloth/pouches/vests
             edge_d = np.minimum(np.minimum(xs, 1.0 - xs), np.minimum(ys, 1.0 - ys))
@@ -612,6 +625,47 @@ def bake_garment_texture(
             img = np.where((band_v & band_h)[:, :, None], acc * 0.72 + base * 0.28, img)
             img = np.where((band_v ^ band_h)[:, :, None], base * 0.55 + acc * 0.45, img)
             img = np.where((thin_v | thin_h)[:, :, None], plaid_c * 0.85 + img * 0.15, img)
+        elif style == "paint_splatter":
+            # Crisp Tyvek industrial painter coverall with vivid multi-color paint splatters & drips
+            yoke = y > 1.32
+            img = np.where(yoke[:, :, None], base * 0.92 + acc * 0.08, img)
+            sp_cols = (
+                (np.array([238, 192, 26], dtype=np.float32), 301, 0.73),
+                (np.array([36, 126, 218], dtype=np.float32), 317, 0.74),
+                (np.array([218, 46, 42], dtype=np.float32), 333, 0.76),
+                (np.array([42, 174, 88], dtype=np.float32), 349, 0.77),
+            )
+            front_bias = np.where(z > 0.0, 0.05, 0.0)
+            for col, off_s, thr in sp_cols:
+                sp_blob = smooth_value_noise(H, W, 14, 24, seed + off_s)
+                sp_fine = smooth_value_noise(H, W, 34, 48, seed + off_s + 7)
+                sp_mask = (sp_blob * 0.62 + sp_fine * 0.38 + front_bias) > thr
+                img = np.where(sp_mask[:, :, None], col * 0.90 + img * 0.10, img)
+        elif style == "hazmat_suit":
+            # Sealed Level-B chemical yellow Tychem suit with dark heat-welded taped seams & hazard band
+            sheen = 0.94 + 0.10 * np.clip(nrm[:, :, 1], 0.0, 1.0)
+            img *= sheen[:, :, None]
+            taped_seam = (
+                (np.abs(y - 1.32) < 0.014)
+                | (np.abs(y - 0.94) < 0.014)
+                | ((np.abs(x) < 0.028) & (z > 0.05) & (y > 0.88) & (y < 1.38))
+            )
+            img = np.where(taped_seam[:, :, None], acc, img)
+            haz_band = (y > 1.225) & (y < 1.265) & (np.abs(x) < 0.22)
+            haz_diag = np.sin((x * 38.0 + y * 38.0) * math.pi) > 0.0
+            img = np.where((haz_band & haz_diag)[:, :, None], acc, img)
+        elif style == "taiga_camo":
+            # 4-tone Siberian boreal woodland camouflage (pine, spruce shadow, bark brown, birch lichen)
+            c1 = fbm_noise(H, W, base_grid=7, octaves=3, seed=seed + 401)
+            c2 = fbm_noise(H, W, base_grid=11, octaves=2, seed=seed + 419)
+            c3 = fbm_noise(H, W, base_grid=15, octaves=2, seed=seed + 437)
+            spruce = np.array([30, 42, 28], dtype=np.float32)
+            lichen = np.array([126, 124, 84], dtype=np.float32)
+            img = np.where((c1 < 0.42)[:, :, None], spruce, img)
+            img = np.where((c2 > 0.58)[:, :, None], acc, img)
+            img = np.where(((c3 > 0.65) & (c1 > 0.46))[:, :, None], lichen, img)
+            yoke = y > 1.31
+            img = np.where(yoke[:, :, None], img * 0.78 + spruce * 0.22, img)
         else:
             # Color-blocked industrial workwear: reinforced dark shoulders/yoke + collar + cuffs
             yoke = y > 1.29
@@ -662,6 +716,17 @@ def bake_garment_texture(
         knee_c = np.array(cfg.get("knee", cfg.get("accent", base * 0.75)), dtype=np.float32)
         img = np.broadcast_to(base[None, None, :], (H, W, 3)).copy()
 
+        if style == "taiga_camo":
+            c1 = fbm_noise(H, W, base_grid=7, octaves=3, seed=seed + 401)
+            c2 = fbm_noise(H, W, base_grid=11, octaves=2, seed=seed + 419)
+            c3 = fbm_noise(H, W, base_grid=15, octaves=2, seed=seed + 437)
+            spruce = np.array([30, 42, 28], dtype=np.float32)
+            bark = np.array([92, 68, 46], dtype=np.float32)
+            lichen = np.array([126, 124, 84], dtype=np.float32)
+            img = np.where((c1 < 0.42)[:, :, None], spruce, img)
+            img = np.where((c2 > 0.58)[:, :, None], bark, img)
+            img = np.where(((c3 > 0.65) & (c1 > 0.46))[:, :, None], lichen, img)
+
         # Waistband & belt-loop band at top
         wb = y > 0.96
         img = np.where(wb[:, :, None], base * 0.76, img)
@@ -680,6 +745,24 @@ def bake_garment_texture(
         if has_stripe and slot == "pants":
             s_leg = (np.abs(y - 0.31) < 0.022) | (np.abs(y - 0.38) < 0.022)
             img = np.where(s_leg[:, :, None], np.array([228, 234, 240], dtype=np.float32), img)
+
+        if style == "paint_splatter":
+            sp_cols = (
+                (np.array([238, 192, 26], dtype=np.float32), 305, 0.74),
+                (np.array([36, 126, 218], dtype=np.float32), 321, 0.75),
+                (np.array([218, 46, 42], dtype=np.float32), 337, 0.77),
+                (np.array([42, 174, 88], dtype=np.float32), 353, 0.78),
+            )
+            knee_bias = np.where((y > 0.38) & (y < 0.86) & (z > -0.02), 0.05, 0.0)
+            for col, off_s, thr in sp_cols:
+                sp_blob = smooth_value_noise(H, W, 14, 22, seed + off_s)
+                sp_fine = smooth_value_noise(H, W, 32, 46, seed + off_s + 7)
+                sp_mask = (sp_blob * 0.62 + sp_fine * 0.38 + knee_bias) > thr
+                img = np.where(sp_mask[:, :, None], col * 0.88 + img * 0.12, img)
+        elif style == "hazmat_suit":
+            seam_col = np.array([30, 32, 36], dtype=np.float32)
+            outer_seam = (np.abs(np.abs(x) - 0.155) < 0.012) | (np.abs(y - 0.24) < 0.015)
+            img = np.where(outer_seam[:, :, None], seam_col, img)
 
         # Diagonal denim/duck canvas twill weave
         twill = 0.93 + 0.09 * np.sin((u_g * 160.0 + v_g * 160.0) * math.pi)

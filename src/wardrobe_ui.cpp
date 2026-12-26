@@ -219,7 +219,26 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
     const int customCount = ctx.catalog ? static_cast<int>(ctx.catalog->skins.size()) : 0;
     const int totalOutfits = (std::max)(kVanillaOutfitCount, ctx.total_outfits);
 
-    const float panelW = (std::min)(430.0f, dispSize.x - 32.0f);
+    int cntCon = 0;
+    int cntMch = 0;
+    int cntSrv = 0;
+    int cntExp = 0;
+    const int cntVan = kVanillaOutfitCount;
+    int cntAll = cntVan;
+    if (ctx.catalog && ctx.avatar_injected) {
+        for (const SkinEntry& s : ctx.catalog->skins) {
+            ++cntAll;
+            switch (ClassifyCategory(s.category)) {
+                case CategoryBucket::Construction: ++cntCon; break;
+                case CategoryBucket::Machinery:    ++cntMch; break;
+                case CategoryBucket::Services:     ++cntSrv; break;
+                case CategoryBucket::Expedition:   ++cntExp; break;
+                default: break;
+            }
+        }
+    }
+
+    const float panelW = (std::min)(460.0f, dispSize.x - 32.0f);
     const float panelH = (std::min)(572.0f, dispSize.y - 48.0f);
     const PodVec2 initPos{ (std::max)(16.0f, dispSize.x - panelW - 24.0f), 64.0f };
     const PodVec2 pivot{ 0.0f, 0.0f };
@@ -390,34 +409,52 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
             );
         }
 
-        // Category filter buttons (2 compact rows)
+        // Category filter buttons (2 compact rows with live counts)
+        char catAllBuf[64]{}, catConBuf[64]{}, catMchBuf[64]{};
+        char catSrvBuf[64]{}, catExpBuf[64]{}, catVanBuf[64]{};
+        if (ru) {
+            _snprintf_s(catAllBuf, sizeof(catAllBuf), _TRUNCATE, "Все (%d)##cat_all", cntAll);
+            _snprintf_s(catConBuf, sizeof(catConBuf), _TRUNCATE, "Стройка (%d)##cat_con", cntCon);
+            _snprintf_s(catMchBuf, sizeof(catMchBuf), _TRUNCATE, "Техника (%d)##cat_mch", cntMch);
+            _snprintf_s(catSrvBuf, sizeof(catSrvBuf), _TRUNCATE, "Спецслужбы (%d)##cat_srv", cntSrv);
+            _snprintf_s(catExpBuf, sizeof(catExpBuf), _TRUNCATE, "Экспедиция (%d)##cat_exp", cntExp);
+            _snprintf_s(catVanBuf, sizeof(catVanBuf), _TRUNCATE, "Ваниль (%d)##cat_van", cntVan);
+        } else {
+            _snprintf_s(catAllBuf, sizeof(catAllBuf), _TRUNCATE, "All (%d)##cat_all", cntAll);
+            _snprintf_s(catConBuf, sizeof(catConBuf), _TRUNCATE, "Construction (%d)##cat_con", cntCon);
+            _snprintf_s(catMchBuf, sizeof(catMchBuf), _TRUNCATE, "Machinery (%d)##cat_mch", cntMch);
+            _snprintf_s(catSrvBuf, sizeof(catSrvBuf), _TRUNCATE, "Services (%d)##cat_srv", cntSrv);
+            _snprintf_s(catExpBuf, sizeof(catExpBuf), _TRUNCATE, "Expedition (%d)##cat_exp", cntExp);
+            _snprintf_s(catVanBuf, sizeof(catVanBuf), _TRUNCATE, "Vanilla (%d)##cat_van", cntVan);
+        }
+
         bool categoryClicked = false;
-        if (ChipButton(ui, ru ? "Все##cat_all" : "All##cat_all", g_ui.catBucket == CategoryBucket::All)) {
+        if (ChipButton(ui, catAllBuf, g_ui.catBucket == CategoryBucket::All)) {
             g_ui.catBucket = CategoryBucket::All;
             categoryClicked = true;
         }
         ui.same_line(0.0f, 5.0f);
-        if (ChipButton(ui, ru ? "Стройка##cat_con" : "Construction##cat_con", g_ui.catBucket == CategoryBucket::Construction)) {
+        if (ChipButton(ui, catConBuf, g_ui.catBucket == CategoryBucket::Construction)) {
             g_ui.catBucket = CategoryBucket::Construction;
             categoryClicked = true;
         }
         ui.same_line(0.0f, 5.0f);
-        if (ChipButton(ui, ru ? "Техника##cat_mch" : "Machinery##cat_mch", g_ui.catBucket == CategoryBucket::Machinery)) {
+        if (ChipButton(ui, catMchBuf, g_ui.catBucket == CategoryBucket::Machinery)) {
             g_ui.catBucket = CategoryBucket::Machinery;
             categoryClicked = true;
         }
 
-        if (ChipButton(ui, ru ? "Спецслужбы##cat_srv" : "Services##cat_srv", g_ui.catBucket == CategoryBucket::Services)) {
+        if (ChipButton(ui, catSrvBuf, g_ui.catBucket == CategoryBucket::Services)) {
             g_ui.catBucket = CategoryBucket::Services;
             categoryClicked = true;
         }
         ui.same_line(0.0f, 5.0f);
-        if (ChipButton(ui, ru ? "Экспедиция##cat_exp" : "Expedition##cat_exp", g_ui.catBucket == CategoryBucket::Expedition)) {
+        if (ChipButton(ui, catExpBuf, g_ui.catBucket == CategoryBucket::Expedition)) {
             g_ui.catBucket = CategoryBucket::Expedition;
             categoryClicked = true;
         }
         ui.same_line(0.0f, 5.0f);
-        if (ChipButton(ui, ru ? "Ваниль##cat_van" : "Vanilla##cat_van", g_ui.catBucket == CategoryBucket::Vanilla)) {
+        if (ChipButton(ui, catVanBuf, g_ui.catBucket == CategoryBucket::Vanilla)) {
             g_ui.catBucket = CategoryBucket::Vanilla;
             categoryClicked = true;
         }

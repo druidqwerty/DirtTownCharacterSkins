@@ -1,7 +1,7 @@
 """
 Blender 5.3 procedural 3D geometry primitives, body/garment SurfaceEnvelope
 for guaranteed zero-clipping clearance (summer flannel & winter puffer),
-clean non-overlapping UV shelf packer, and all 20 unique 3D headgear assemblies.
+clean non-overlapping UV shelf packer, and all 40 unique 3D headgear assemblies.
 
 All geometry is built in Blender Z-up space:
   +X = character Left, -X = character Right
@@ -1077,7 +1077,145 @@ def _add_baseball_cap(ab: AssemblyBuilder, flat_brim: bool = False, mat_id: int 
 
 
 # =============================================================================
-# All 20 Unique Headgear Builders
+# Additional Shared Sub-Assemblies for Skins 21-40
+# =============================================================================
+
+def _add_hood_shroud(
+    ab: AssemblyBuilder,
+    mat_id: int = MAT_PRIMARY,
+    pattern: str = "canvas",
+    trim_mat: int = MAT_ACCENT,
+    seam_mat: Optional[int] = None,
+) -> None:
+    """Full-coverage enclosed protective hood (Tyvek / Hazmat) with neck cowl & oval face seal."""
+    # Skull crown dome
+    bm_top = bm_dome_shell(
+        center=(0.0, 0.004, 1.574),
+        rx=0.104,
+        ry=0.120,
+        rz=0.116,
+        u_segs=30,
+        v_segs=13,
+        v_start=-0.06,
+        v_end=math.pi * 0.495,
+    )
+    ab.add_bmesh("hood_crown", bm_top, mat_id, "head", solidify=0.0055, subsurf=1, uv_mode="cyl_z", uv_weight=2.0, pattern=pattern, no_push=True)
+    _add_skull_liner(ab, MAT_DARK)
+
+    # Wrap-around back & side hood curtain framing the face opening cleanly
+    bm_wrap = bmesh.new()
+    nu, nv = 26, 9
+    grid = []
+    for iv in range(nv):
+        fv = iv / (nv - 1)
+        z = 1.430 + fv * 0.162
+        # Gentle flare toward collar/shoulders at bottom
+        flare = 0.012 * ((1.0 - fv) ** 1.5)
+        rx = 0.104 + flare
+        ry = 0.118 + flare
+        row = []
+        for iu in range(nu):
+            fu = iu / (nu - 1)
+            # Centered at +Y back (+pi/2), wrapping +-2.22 rad (~127 deg) around sides
+            u = math.pi * 0.5 + (fu - 0.5) * 4.44
+            row.append(bm_wrap.verts.new((rx * math.cos(u), 0.004 + ry * math.sin(u), z)))
+        grid.append(row)
+    for iv in range(nv - 1):
+        for iu in range(nu - 1):
+            bm_wrap.faces.new((grid[iv][iu], grid[iv][iu + 1], grid[iv + 1][iu + 1], grid[iv + 1][iu]))
+    ab.add_bmesh("hood_shroud", bm_wrap, mat_id, "head", solidify=0.0055, subsurf=1, uv_mode="cyl_z", uv_weight=1.9, pattern=pattern, no_push=True)
+
+    # Tapered neck cowl collar (neck-skinned for smooth head turns)
+    bm_col = bm_cylinder(0.102, 0.056, 26, loc=(0.0, 0.004, 1.422), r_top=0.090, cap_ends=False)
+    for v in bm_col.verts:
+        v.co.y = 0.004 + (v.co.y - 0.004) * 1.08
+    ab.add_bmesh("hood_collar", bm_col, mat_id, "neck", solidify=0.0055, subsurf=1, uv_mode="cyl_z", uv_weight=0.9, pattern=pattern, no_push=True)
+
+    # Elastic/heat-sealed oval face opening rim
+    rim_pts = []
+    for i in range(28):
+        t = 2.0 * math.pi * i / 28
+        x = 0.086 * math.sin(t)
+        z = 1.528 + 0.074 * math.cos(t)
+        y = -0.070 - 0.044 * max(0.0, math.cos(t)) - 0.026 * max(0.0, -math.cos(t))
+        rim_pts.append(Vector((x, y, z)))
+    bm_rim = bm_tube_along_curve(rim_pts, 0.006, radial_segs=8, closed=True)
+    ab.add_bmesh("hood_face_rim", bm_rim, trim_mat, "head", uv_mode="box", uv_weight=0.35, no_push=True)
+
+    # Optional dark heat-welded central crown seam tape
+    if seam_mat is not None:
+        seam_pts = []
+        for i in range(18):
+            a = -0.05 + (math.pi * 0.5 + 0.45) * i / 17
+            y = 0.004 - 0.128 * math.cos(a)
+            z = 1.574 + 0.125 * math.sin(a)
+            seam_pts.append(Vector((0.0, y, z)))
+        bm_sm = bm_tube_along_curve(seam_pts, 0.006, radial_segs=6, flat_aspect=0.32)
+        ab.add_bmesh("hood_seam_tape", bm_sm, seam_mat, "head", uv_mode="box", uv_weight=0.25, no_push=True)
+
+
+def _add_neck_buff(
+    ab: AssemblyBuilder,
+    mat_id: int = MAT_DARK,
+    trim_mat: int = MAT_ACCENT,
+    high_face: bool = True,
+    pattern: str = "knit",
+) -> None:
+    """Contoured slim cloth wind/dust neck gaiter / buff (lower neck tube + optional chin/mouth pull-up)."""
+    # Lower softly pleated neck tube (slim cloth fit, no bulky rubber bulge)
+    bm_nk = bmesh.new()
+    nu, nv = 28, 7
+    grid = []
+    for iv in range(nv):
+        fv = iv / (nv - 1)
+        z = 1.402 + fv * 0.062
+        pleat = 0.0016 * math.sin(fv * math.pi * 4.0)
+        rx = 0.086 - 0.009 * fv + pleat
+        ry = 0.094 - 0.008 * fv + pleat
+        row = []
+        for iu in range(nu):
+            u = 2.0 * math.pi * iu / nu
+            row.append(bm_nk.verts.new((rx * math.cos(u), 0.004 + ry * math.sin(u), z)))
+        grid.append(row)
+    for iv in range(nv - 1):
+        for iu in range(nu):
+            iu1 = (iu + 1) % nu
+            bm_nk.faces.new((grid[iv][iu], grid[iv][iu1], grid[iv + 1][iu1], grid[iv + 1][iu]))
+    ab.add_bmesh("buff_neck", bm_nk, mat_id, "neck", solidify=0.0030, subsurf=1, uv_mode="cyl_z", uv_weight=0.80, pattern=pattern, no_push=True)
+
+    if high_face:
+        # Pulled-up contoured chin/lower-face cloth dust shield
+        bm_fc = bm_curved_visor(
+            center=(0.0, 0.004, 1.484),
+            rx=0.084,
+            ry=0.106,
+            z_bot=1.454,
+            z_top=1.514,
+            ang_half=1.35,
+            u_segs=22,
+            v_segs=6,
+            tilt_out=0.003,
+        )
+        ab.add_bmesh("buff_face", bm_fc, mat_id, "head", solidify=0.0030, subsurf=1, uv_mode="cyl_z", uv_weight=0.70, pattern=pattern, no_push=True)
+        # Subtle top elastic hem band
+        hem_pts = [
+            Vector((math.cos(-math.pi * 0.5 + (i / 18 - 0.5) * 2.66) * 0.086, 0.004 + math.sin(-math.pi * 0.5 + (i / 18 - 0.5) * 2.66) * 0.108, 1.514))
+            for i in range(19)
+        ]
+        bm_hm = bm_tube_along_curve(hem_pts, 0.0026, radial_segs=6)
+        ab.add_bmesh("buff_hem", bm_hm, trim_mat, "head", uv_mode="box", uv_weight=0.16, no_push=True)
+    else:
+        # Upper trim collar ring on neck-only buff
+        hem_pts = [
+            Vector((math.cos(2.0 * math.pi * i / 28) * 0.079, 0.004 + math.sin(2.0 * math.pi * i / 28) * 0.088, 1.464))
+            for i in range(28)
+        ]
+        bm_hm = bm_tube_along_curve(hem_pts, 0.0028, radial_segs=6, closed=True)
+        ab.add_bmesh("buff_hem", bm_hm, trim_mat, "neck", uv_mode="cyl_z", uv_weight=0.18, no_push=True)
+
+
+# =============================================================================
+# All 40 Unique Headgear Builders
 # =============================================================================
 
 def build_headgear(skin: Dict, env: SurfaceEnvelope) -> AssemblyBuilder:
@@ -1356,6 +1494,918 @@ def build_headgear(skin: Dict, env: SurfaceEnvelope) -> AssemblyBuilder:
         ab.add_bmesh("scout_cuff", bm_cf, MAT_PRIMARY, "head", solidify=0.008, subsurf=1, uv_mode="cyl_z", uv_weight=1.1, pattern="knit", no_push=True)
         _add_headlamp(ab, big_miner=False, y_front=-0.122, z_lamp=1.608)
         _add_safety_glasses(ab, aviator=True)
+
+    # -------------------------------------------------------------------------
+    # CONSTRUCTION EXPANSION HEADGEAR (21-25)
+    # -------------------------------------------------------------------------
+
+    elif ht == "asphalt_cap_bandana_shades":
+        # Charcoal work cap + folded crimson neck bandana + half-face fume respirator + dark safety shades
+        _add_baseball_cap(ab, flat_brim=False, mat_id=MAT_PRIMARY)
+        _add_safety_glasses(ab, aviator=False)
+        _add_respirator(ab, on_neck=False)
+        # Folded crimson sweat/fume bandana knotted around neck below respirator
+        bm_bn = bmesh.new()
+        nu, nv = 26, 6
+        grid = []
+        for iv in range(nv):
+            fv = iv / (nv - 1)
+            z = 1.402 + fv * 0.056
+            rx = 0.092 - 0.006 * fv
+            ry = 0.104 - 0.006 * fv
+            row = []
+            for iu in range(nu):
+                u = 2.0 * math.pi * iu / nu
+                front_drop = -0.022 * max(0.0, -math.sin(u)) * (1.0 - fv)
+                row.append(bm_bn.verts.new((rx * math.cos(u), 0.004 + ry * math.sin(u), z + front_drop)))
+            grid.append(row)
+        for iv in range(nv - 1):
+            for iu in range(nu):
+                iu1 = (iu + 1) % nu
+                bm_bn.faces.new((grid[iv][iu], grid[iv][iu1], grid[iv + 1][iu1], grid[iv + 1][iu]))
+        ab.add_bmesh("asphalt_bandana", bm_bn, MAT_ACCENT, "neck", solidify=0.0045, subsurf=1, uv_mode="cyl_z", uv_weight=0.8, pattern="canvas", no_push=True)
+        for side, sn in ((+1.0, "L"), (-1.0, "R")):
+            pts = [
+                Vector((0.0, 0.106, 1.434)),
+                Vector((side * 0.018, 0.122, 1.414)),
+                Vector((side * 0.028, 0.130, 1.384)),
+            ]
+            ab.add_bmesh(f"asphalt_knot_{sn}", bm_tube_along_curve(pts, 0.008, radial_segs=8, flat_aspect=0.4), MAT_ACCENT, "neck", uv_mode="box", uv_weight=0.18, pattern="canvas", no_push=True)
+
+    elif ht == "ironworker_aluminum_hat":
+        # Iconic 7-fluted stamped brushed aluminum full-brim ironworker hard hat + rolled rim + union badge + chinstrap
+        def alu_flutes(u: float, frac: float):
+            c = abs(math.cos(u))
+            sf = math.sin(frac * math.pi)
+            r0 = math.exp(-((c / 0.11) ** 2)) * 0.017 * sf
+            r1 = math.exp(-(((c - 0.26) / 0.065) ** 2)) * 0.009 * sf
+            r2 = math.exp(-(((c - 0.50) / 0.065) ** 2)) * 0.008 * sf
+            r3 = math.exp(-(((c - 0.74) / 0.065) ** 2)) * 0.006 * sf
+            tot = r0 + r1 + r2 + r3
+            return tot * 0.45, tot
+
+        def alu_brim(u: float, frac: float):
+            if frac > 0.28:
+                return 0.0, 0.0
+            w = (1.0 - frac / 0.28) ** 1.55
+            front_f = max(0.0, -math.sin(u))
+            back_f = max(0.0, math.sin(u))
+            br_r = (0.31 + 0.15 * front_f + 0.09 * back_f) * w
+            br_z = (-0.013 - 0.007 * front_f) * w
+            return br_r, br_z
+
+        bm_sh = bm_dome_shell(
+            center=(0.0, 0.002, 1.578),
+            rx=0.104,
+            ry=0.120,
+            rz=0.120,
+            u_segs=44,
+            v_segs=14,
+            v_start=-0.06,
+            v_end=math.pi * 0.495,
+            brim_fn=alu_brim,
+            rib_fn=alu_flutes,
+        )
+        ab.add_bmesh("iron_alu_shell", bm_sh, MAT_METAL, "head", solidify=0.005, subsurf=1, uv_mode="cyl_z", uv_weight=2.8, no_push=True)
+        _add_skull_liner(ab, MAT_DARK)
+        # Rolled aluminum brim bead edge
+        rim_pts = []
+        for i in range(44):
+            u = -math.pi + 2.0 * math.pi * i / 44
+            front_f = max(0.0, -math.sin(u))
+            back_f = max(0.0, math.sin(u))
+            r_sc = 1.0 + 0.31 + 0.15 * front_f + 0.09 * back_f
+            x = 0.104 * math.cos(-0.06) * math.cos(u) * r_sc
+            y = 0.002 + 0.120 * math.cos(-0.06) * math.sin(u) * r_sc
+            z = 1.578 + 0.120 * math.sin(-0.06) - 0.013 - 0.007 * front_f
+            rim_pts.append(Vector((x, y, z)))
+        ab.add_bmesh("iron_rim_bead", bm_tube_along_curve(rim_pts, 0.0045, radial_segs=8, closed=True), MAT_METAL, "head", uv_mode="cyl_z", uv_weight=0.4, no_push=True)
+        # Front riveted ironworker union shield badge & rear ratchet
+        bm_bd = bm_box((0.042, 0.008, 0.044), loc=(0.0, -0.121, 1.622), rot=(0.26, 0.0, 0.0))
+        ab.add_bmesh("iron_badge", bm_bd, MAT_ACCENT, "head", bevel=0.002, uv_mode="planar_y", uv_weight=0.4, pattern="badge", no_push=True)
+        bm_rt = bm_cylinder(0.018, 0.014, 16, loc=(0.0, 0.114, 1.530), rot=(math.pi * 0.5, 0.0, 0.0))
+        ab.add_bmesh("iron_ratchet", bm_rt, MAT_DARK, "head", bevel=0.002, uv_mode="box", uv_weight=0.22, no_push=True)
+        _add_chinstrap(ab)
+
+    elif ht == "mason_flatcap_dustglasses":
+        # Sculpted 8-panel newsboy/flat cap overhanging a short stiff peak + side-shield dust glasses
+        def eight_panel_rib(u: float, frac: float):
+            # 8 crisp radial stitched gore seams + broad soft overhanging puff
+            seam = -0.014 * (math.exp(-((math.sin(4.0 * u) / 0.16) ** 2))) * math.sin(frac * math.pi)
+            puff = 0.10 * math.sin(frac * math.pi * 0.85)
+            front_lean = 0.12 * max(0.0, -math.sin(u)) * (1.0 - abs(2.0 * frac - 0.9))
+            return puff + front_lean + seam, 0.004 * math.sin(frac * math.pi)
+
+        bm_fc = bm_dome_shell(
+            center=(0.0, -0.006, 1.584),
+            rx=0.104,
+            ry=0.120,
+            rz=0.086,
+            u_segs=32,
+            v_segs=12,
+            v_start=-0.08,
+            v_end=math.pi * 0.495,
+            rib_fn=eight_panel_rib,
+        )
+        ab.add_bmesh("mason_flatcap", bm_fc, MAT_PRIMARY, "head", solidify=0.006, subsurf=1, uv_mode="cyl_z", uv_weight=2.2, pattern="canvas", no_push=True)
+        _add_skull_liner(ab, MAT_DARK)
+        # Top covered tweed crown button
+        bm_btn = bm_sphere((0.013, 0.013, 0.005), loc=(0.0, -0.006, 1.676), u_segs=12, v_segs=8)
+        ab.add_bmesh("mason_button", bm_btn, MAT_ACCENT, "head", uv_mode="planar_z", uv_weight=0.12, no_push=True)
+        # Short stiff peak tucked cleanly beneath overhanging front crown
+        bm_pk = bmesh.new()
+        nu, nv = 20, 6
+        grid = []
+        for iv in range(nv):
+            fv = iv / (nv - 1)
+            r_ext = 0.094 + fv * 0.052
+            z_drop = -0.012 * fv
+            row = []
+            for iu in range(nu):
+                fu = iu / (nu - 1)
+                ang = -math.pi * 0.5 + (fu - 0.5) * 1.48
+                arch = 0.010 * (1.0 - (2.0 * fu - 1.0) ** 2) * fv
+                row.append(bm_pk.verts.new((r_ext * 0.95 * math.cos(ang), 0.002 + r_ext * 1.06 * math.sin(ang), 1.572 + z_drop + arch)))
+            grid.append(row)
+        for iv in range(nv - 1):
+            for iu in range(nu - 1):
+                bm_pk.faces.new((grid[iv][iu], grid[iv][iu + 1], grid[iv + 1][iu + 1], grid[iv + 1][iu]))
+        ab.add_bmesh("mason_peak", bm_pk, MAT_SECONDARY, "head", solidify=0.0045, subsurf=1, uv_mode="planar_z", uv_weight=0.9, pattern="canvas", no_push=True)
+        # Mortar-dust safety glasses with molded side-shield wings
+        _add_safety_glasses(ab, aviator=False)
+        for side, sn in ((+1.0, "L"), (-1.0, "R")):
+            bm_ss = bm_box((0.006, 0.036, 0.028), loc=(side * 0.088, -0.086, 1.558), rot=(0.0, 0.0, -side * 0.18))
+            ab.add_bmesh(f"mason_sideshield_{sn}", bm_ss, MAT_DARK, "head", bevel=0.0015, uv_mode="box", uv_weight=0.14, no_push=True)
+
+    elif ht == "painter_hood_respirator":
+        # White Tyvek full spray hood + indirect-vent chemical goggles + organic-vapor dual respirator
+        _add_hood_shroud(ab, mat_id=MAT_PRIMARY, pattern="canvas", trim_mat=MAT_ACCENT, seam_mat=None)
+        _add_goggles(ab, z_center=1.562, y_front=-0.114, round_style=False, frame_mat=MAT_ACCENT, strap_rad_x=0.106, strap_rad_y=0.122, on_forehead=False)
+        _add_respirator(ab, on_neck=False)
+
+    elif ht == "pipefitter_weldingcap_hardhat":
+        # Soft red welder's cotton cap with upturned micro-bill + REVERSED teal hard hat (peak pointing BACKWARD!)
+        bm_wc = bm_dome_shell(
+            center=(0.0, 0.004, 1.572),
+            rx=0.095,
+            ry=0.110,
+            rz=0.103,
+            u_segs=26,
+            v_segs=10,
+            v_start=-0.06,
+            v_end=math.pi * 0.495,
+        )
+        ab.add_bmesh("pipe_weldcap", bm_wc, MAT_ACCENT, "head", solidify=0.0045, subsurf=1, uv_mode="cyl_z", uv_weight=1.2, pattern="ribbed", no_push=True)
+        _add_skull_liner(ab, MAT_DARK)
+        # Soft upturned welding-cap front mini-bill peeking out under front of reversed hard hat
+        bm_wb = bmesh.new()
+        nu, nv = 16, 5
+        grid = []
+        for iv in range(nv):
+            fv = iv / (nv - 1)
+            r_ext = 0.095 + fv * 0.032
+            z_up = 0.012 * fv
+            row = []
+            for iu in range(nu):
+                fu = iu / (nu - 1)
+                ang = -math.pi * 0.5 + (fu - 0.5) * 1.32
+                row.append(bm_wb.verts.new((r_ext * 0.94 * math.cos(ang), 0.004 + r_ext * 1.06 * math.sin(ang), 1.574 + z_up)))
+            grid.append(row)
+        for iv in range(nv - 1):
+            for iu in range(nu - 1):
+                bm_wb.faces.new((grid[iv][iu], grid[iv][iu + 1], grid[iv + 1][iu + 1], grid[iv + 1][iu]))
+        ab.add_bmesh("pipe_weldcap_bill", bm_wb, MAT_ACCENT, "head", solidify=0.004, subsurf=1, uv_mode="planar_z", uv_weight=0.45, pattern="canvas", no_push=True)
+
+        # REVERSED Type-I Hard Hat: peak extends BACKWARD (+Y), rain gutter at front (-Y)
+        def rev_rib(u: float, frac: float):
+            c = abs(math.cos(u))
+            ridge = math.exp(-((c / 0.16) ** 2)) * 0.016 * math.sin(frac * math.pi)
+            s1 = math.exp(-(((c - 0.44) / 0.09) ** 2)) * 0.006 * math.sin(frac * math.pi)
+            return ridge * 0.45 + s1 * 0.5, ridge + s1 * 0.6
+
+        def rev_brim(u: float, frac: float):
+            if frac > 0.28:
+                return 0.0, 0.0
+            w = (1.0 - frac / 0.28) ** 1.6
+            front_fac = max(0.0, -math.sin(u))
+            back_fac = max(0.0, math.sin(u))
+            # Long peak points BACKWARD (+Y)!
+            peak = (back_fac ** 2.0) * 0.50
+            gutter = 0.08 + 0.05 * front_fac
+            br_r = (peak + gutter) * w
+            br_z = (-0.013 * back_fac - 0.004) * w
+            return br_r, br_z
+
+        bm_rh = bm_dome_shell(
+            center=(0.0, 0.002, 1.582),
+            rx=0.106,
+            ry=0.122,
+            rz=0.118,
+            u_segs=30,
+            v_segs=13,
+            v_start=-0.06,
+            v_end=math.pi * 0.495,
+            brim_fn=rev_brim,
+            rib_fn=rev_rib,
+        )
+        ab.add_bmesh("pipe_rev_hardhat", bm_rh, MAT_PRIMARY, "head", solidify=0.0055, subsurf=1, uv_mode="cyl_z", uv_weight=2.4, no_push=True)
+        # Side reflective stickers & rear nape ratchet (reversed suspension)
+        for side, sn in ((+1.0, "L"), (-1.0, "R")):
+            bm_st = bm_box((0.006, 0.068, 0.016), loc=(side * 0.110, 0.002, 1.608), rot=(0.0, side * 0.14, 0.0))
+            ab.add_bmesh(f"pipe_stripe_{sn}", bm_st, MAT_STRIPE, "head", bevel=0.001, uv_mode="box", uv_weight=0.22, pattern="stripe_h", no_push=True)
+        bm_rt = bm_cylinder(0.018, 0.014, 16, loc=(0.0, 0.116, 1.530), rot=(math.pi * 0.5, 0.0, 0.0))
+        ab.add_bmesh("pipe_ratchet", bm_rt, MAT_DARK, "head", bevel=0.002, uv_mode="box", uv_weight=0.2, no_push=True)
+
+    # -------------------------------------------------------------------------
+    # HEAVY MACHINERY EXPANSION HEADGEAR (26-30)
+    # -------------------------------------------------------------------------
+
+    elif ht == "dozer_cap_earmuffs_shades":
+        # Golden-amber dozer cap + padded over-the-cap acoustic earmuffs + gold-frame aviators
+        _add_baseball_cap(ab, flat_brim=False, mat_id=MAT_PRIMARY)
+        _add_earmuffs(ab, cup_mat=MAT_ACCENT, helmet_mounted=False)
+        # Steel wire yokes & cushioned overhead headband arching cleanly over the cap crown
+        for side, sn in ((+1.0, "L"), (-1.0, "R")):
+            for dy in (-0.012, 0.012):
+                y_pts = [
+                    Vector((side * 0.116, 0.006 + dy, 1.546)),
+                    Vector((side * 0.122, 0.006 + dy * 0.7, 1.588)),
+                    Vector((side * 0.116, 0.006 + dy * 0.3, 1.612)),
+                ]
+                ab.add_bmesh(f"dozer_yoke_{sn}_{int(dy*1000)}", bm_tube_along_curve(y_pts, 0.0028, radial_segs=6), MAT_METAL, "head", uv_mode="box", uv_weight=0.1, no_push=True)
+        hb_pts = []
+        for i in range(25):
+            a = math.pi * i / 24
+            sa = math.sin(a)
+            x = 0.118 * math.cos(a)
+            z = 1.602 + 0.102 * (sa ** 0.80)
+            hb_pts.append(Vector((x, 0.006, z)))
+        ab.add_bmesh("dozer_headband", bm_tube_along_curve(hb_pts, 0.012, radial_segs=10, flat_aspect=0.42), MAT_DARK, "head", uv_mode="box", uv_weight=0.45, no_push=True)
+        _add_safety_glasses(ab, aviator=True)
+
+    elif ht == "escort_cap_strobe_headset":
+        # Neon-lime convoy cap + reflective band + top amber LED strobe beacon + right-ear comms headset
+        _add_baseball_cap(ab, flat_brim=False, mat_id=MAT_PRIMARY)
+        # Reflective silver wrap around lower cap crown
+        bm_rf = bm_curved_visor((0.0, 0.004, 1.592), 0.101, 0.116, 1.584, 1.600, ang_half=2.95, u_segs=30, v_segs=3, tilt_out=0.002)
+        ab.add_bmesh("escort_refl_band", bm_rf, MAT_STRIPE, "head", solidify=0.0025, uv_mode="cyl_z", uv_weight=0.4, pattern="stripe_h", no_push=True)
+        # Clip-on amber LED strobe beacon mounted prominently on top of cap crown
+        bm_base = bm_cylinder(0.026, 0.012, 20, loc=(0.0, -0.012, 1.688), r_top=0.023)
+        ab.add_bmesh("escort_strobe_base", bm_base, MAT_DARK, "head", bevel=0.002, uv_mode="cyl_z", uv_weight=0.25, no_push=True)
+        bm_dome = bm_cylinder(0.021, 0.028, 20, loc=(0.0, -0.012, 1.707), r_top=0.017)
+        ab.add_bmesh("escort_strobe_dome", bm_dome, MAT_ACCENT, "head", bevel=0.004, uv_mode="cyl_z", uv_weight=0.4, pattern="ribbed", no_push=True)
+        bm_top = bm_sphere((0.016, 0.016, 0.008), loc=(0.0, -0.012, 1.721), u_segs=16, v_segs=8)
+        ab.add_bmesh("escort_strobe_lens", bm_top, MAT_STRIPE, "head", uv_mode="planar_z", uv_weight=0.2, no_push=True)
+        # Protective wire guard arch over strobe
+        guard_pts = [
+            Vector((math.cos(a) * 0.025, -0.012, 1.692 + math.sin(a) * 0.036))
+            for a in [math.pi * i / 12 for i in range(13)]
+        ]
+        ab.add_bmesh("escort_strobe_guard", bm_tube_along_curve(guard_pts, 0.0022, radial_segs=6), MAT_METAL, "head", uv_mode="box", uv_weight=0.1, no_push=True)
+        # Right-ear convoy headset + whip antenna + boom mic
+        bm_cup = bm_sphere((0.018, 0.032, 0.038), loc=(-0.098, 0.004, 1.545), u_segs=18, v_segs=12)
+        ab.add_bmesh("escort_earcup", bm_cup, MAT_DARK, "head", uv_mode="box", uv_weight=0.35, no_push=True)
+        bm_ring = bm_cylinder(0.022, 0.006, 18, loc=(-0.114, 0.004, 1.545), rot=(0.0, math.pi * 0.5, 0.0))
+        ab.add_bmesh("escort_cup_accent", bm_ring, MAT_ACCENT, "head", uv_mode="planar_y", uv_weight=0.15, no_push=True)
+        # Rear neck-style comms wire frame & left temple support pad
+        nb_pts = [
+            Vector((math.cos(a) * 0.104, 0.004 + math.sin(a) * 0.116, 1.545 - 0.010 * math.sin(a)))
+            for a in [math.pi * i / 16 for i in range(17)]
+        ]
+        ab.add_bmesh("escort_neckband", bm_tube_along_curve(nb_pts, 0.0045, radial_segs=6), MAT_DARK, "head", uv_mode="box", uv_weight=0.18, no_push=True)
+        bm_pad = bm_sphere((0.009, 0.018, 0.022), loc=(0.098, 0.004, 1.545), u_segs=12, v_segs=10)
+        ab.add_bmesh("escort_temple_pad", bm_pad, MAT_DARK, "head", uv_mode="box", uv_weight=0.1, no_push=True)
+        # Short whip antenna stub & boom mic
+        ant_pts = [Vector((-0.110, 0.018, 1.564)), Vector((-0.118, 0.026, 1.648)), Vector((-0.122, 0.030, 1.712))]
+        ab.add_bmesh("escort_antenna", bm_tube_along_curve(ant_pts, 0.0025, radial_segs=6), MAT_METAL, "head", uv_mode="box", uv_weight=0.1, no_push=True)
+        mic_pts = [
+            Vector((-0.104, 0.002, 1.540)),
+            Vector((-0.094, -0.056, 1.518)),
+            Vector((-0.056, -0.104, 1.500)),
+            Vector((-0.022, -0.120, 1.494)),
+        ]
+        ab.add_bmesh("escort_boom", bm_tube_along_curve(mic_pts, 0.003, radial_segs=8), MAT_METAL, "head", uv_mode="box", uv_weight=0.12, no_push=True)
+        bm_mic = bm_sphere((0.010, 0.013, 0.010), loc=(-0.018, -0.122, 1.494), u_segs=12, v_segs=10)
+        ab.add_bmesh("escort_mic_foam", bm_mic, MAT_DARK, "head", uv_mode="box", uv_weight=0.1, no_push=True)
+
+    elif ht == "tanker_fr_helmet_goggles":
+        # Red petrochem FR helmet + flipped-up splash face shield firmly anchored to side pivots + sealed fuel goggles + chinstrap
+        _add_hardhat_shell(ab, full_brim=False, crest_height=0.013, side_ribs=False, mat_id=MAT_PRIMARY, reflective_band=True)
+        # Hinged brow mounting rail & metallic pivot knobs at helmet temples
+        bm_brk = bm_curved_visor((0.0, 0.002, 1.588), 0.111, 0.128, 1.580, 1.596, ang_half=1.42, u_segs=22, v_segs=3, tilt_out=0.003)
+        ab.add_bmesh("tanker_visor_rail", bm_brk, MAT_DARK, "head", solidify=0.005, uv_mode="cyl_z", uv_weight=0.35, no_push=True)
+        pivot = Vector((0.0, -0.004, 1.588))
+        rot_mat = Euler((math.radians(-80.0), 0.0, 0.0)).to_matrix()
+        for side, sn in ((+1.0, "L"), (-1.0, "R")):
+            bm_k = bm_cylinder(0.013, 0.016, 14, loc=(side * 0.114, -0.004, 1.588), rot=(0.0, math.pi * 0.5, 0.0))
+            ab.add_bmesh(f"tanker_pivot_{sn}", bm_k, MAT_METAL, "head", bevel=0.002, uv_mode="box", uv_weight=0.14, no_push=True)
+            # Sturdy side hinge arm connecting pivot knob directly up to raised shield cheek
+            arm_pts = [
+                Vector((side * 0.114, -0.004, 1.588)),
+                Vector((side * 0.113, -0.022, 1.622)),
+                Vector((side * 0.106, -0.044, 1.652)),
+            ]
+            ab.add_bmesh(f"tanker_hinge_arm_{sn}", bm_tube_along_curve(arm_pts, 0.0065, radial_segs=8, flat_aspect=0.45), MAT_DARK, "head", uv_mode="box", uv_weight=0.14, no_push=True)
+        # Flipped-up clear polycarbonate splash shield resting compactly over upper front crown (max Z ~1.71, zero floating gap!)
+        bm_sh = bm_curved_visor((0.0, -0.004, 1.545), 0.113, 0.128, 1.504, 1.584, ang_half=1.12, u_segs=24, v_segs=8, tilt_out=0.008)
+        bmesh.ops.rotate(bm_sh, cent=pivot, matrix=rot_mat, verts=bm_sh.verts)
+        ab.add_bmesh("tanker_raised_shield", bm_sh, MAT_GLASS, "head", solidify=0.0035, subsurf=1, uv_mode="planar_y", uv_weight=1.15, pattern="lens", no_push=True)
+        # Accent trim edge along raised outer rim of shield
+        bm_ed = bm_curved_visor((0.0, -0.004, 1.508), 0.114, 0.130, 1.502, 1.514, ang_half=1.10, u_segs=22, v_segs=3, tilt_out=0.007)
+        bmesh.ops.rotate(bm_ed, cent=pivot, matrix=rot_mat, verts=bm_ed.verts)
+        ab.add_bmesh("tanker_shield_trim", bm_ed, MAT_ACCENT, "head", solidify=0.005, uv_mode="cyl_z", uv_weight=0.3, no_push=True)
+        # Anti-splash safety goggles over eyes & FR chinstrap
+        _add_goggles(ab, z_center=1.556, y_front=-0.114, round_style=False, frame_mat=MAT_DARK, strap_rad_x=0.104, strap_rad_y=0.120, on_forehead=False)
+        _add_chinstrap(ab)
+
+    elif ht == "grader_visor_cap_sunglasses":
+        # Royal-blue long-billed sun cap + sport polarized sunglasses + pulled-up dust buff
+        _add_baseball_cap(ab, flat_brim=False, mat_id=MAT_PRIMARY)
+        # High-visibility orange piping along front bill rim
+        rim_pts = [
+            Vector((0.168 * 0.96 * math.cos(-math.pi * 0.5 + (i / 18 - 0.5) * 1.60), 0.004 + 0.168 * 1.08 * math.sin(-math.pi * 0.5 + (i / 18 - 0.5) * 1.60), 1.556 + 0.016 * (1.0 - (2.0 * i / 18 - 1.0) ** 2)))
+            for i in range(19)
+        ]
+        ab.add_bmesh("grader_bill_piping", bm_tube_along_curve(rim_pts, 0.0032, radial_segs=6), MAT_ACCENT, "head", uv_mode="box", uv_weight=0.2, no_push=True)
+        _add_safety_glasses(ab, aviator=False)
+        # Sport brow accent strip on sunglasses
+        brow_pts = [
+            Vector((math.cos(-math.pi * 0.5 + (i / 14 - 0.5) * 1.48) * 0.098, 0.002 + math.sin(-math.pi * 0.5 + (i / 14 - 0.5) * 1.48) * 0.121, 1.576))
+            for i in range(15)
+        ]
+        ab.add_bmesh("grader_shades_trim", bm_tube_along_curve(brow_pts, 0.003, radial_segs=6), MAT_ACCENT, "head", uv_mode="box", uv_weight=0.15, no_push=True)
+        _add_neck_buff(ab, mat_id=MAT_DARK, trim_mat=MAT_ACCENT, high_face=True, pattern="knit")
+
+    elif ht == "cranechief_white_comms":
+        # Sleek brimless supervisor white safety helmet + amber command stripe + dual-ear intercom + boom mic + UHF whip
+        def chief_rib(u: float, frac: float):
+            c = abs(math.cos(u))
+            ridge = math.exp(-((c / 0.22) ** 2)) * 0.010 * math.sin(frac * math.pi)
+            return ridge * 0.35, ridge
+
+        bm_sh = bm_dome_shell(
+            center=(0.0, 0.002, 1.576),
+            rx=0.104,
+            ry=0.119,
+            rz=0.114,
+            u_segs=30,
+            v_segs=13,
+            v_start=-0.05,
+            v_end=math.pi * 0.495,
+            rib_fn=chief_rib,
+        )
+        ab.add_bmesh("chief_helmet", bm_sh, MAT_PRIMARY, "head", solidify=0.006, subsurf=1, uv_mode="cyl_z", uv_weight=2.4, no_push=True)
+        _add_skull_liner(ab, MAT_DARK)
+        # Bold amber-gold center command stripe conforming over crown
+        st_pts = []
+        for i in range(20):
+            a = -0.06 + (math.pi + 0.12) * i / 19
+            y = 0.002 - 0.129 * math.cos(a)
+            z = 1.576 + 0.132 * math.sin(a)
+            st_pts.append(Vector((0.0, y, z)))
+        ab.add_bmesh("chief_stripe", bm_tube_along_curve(st_pts, 0.012, radial_segs=8, flat_aspect=0.28), MAT_ACCENT, "head", uv_mode="box", uv_weight=0.4, no_push=True)
+        # Dual-ear intercom earmuffs with signal-amber outer rings
+        _add_earmuffs(ab, cup_mat=MAT_DARK, helmet_mounted=True)
+        for side, sn in ((+1.0, "L"), (-1.0, "R")):
+            bm_rg = bm_cylinder(0.025, 0.006, 20, loc=(side * 0.136, 0.006, 1.545), rot=(0.0, math.pi * 0.5, 0.0))
+            ab.add_bmesh(f"chief_muff_ring_{sn}", bm_rg, MAT_ACCENT, "head", uv_mode="planar_y", uv_weight=0.18, no_push=True)
+        # Left gooseneck boom mic to mouth
+        mic_pts = [
+            Vector((0.124, -0.004, 1.538)),
+            Vector((0.104, -0.064, 1.515)),
+            Vector((0.058, -0.108, 1.498)),
+            Vector((0.022, -0.122, 1.494)),
+        ]
+        ab.add_bmesh("chief_boom", bm_tube_along_curve(mic_pts, 0.0032, radial_segs=8), MAT_METAL, "head", uv_mode="box", uv_weight=0.14, no_push=True)
+        bm_fm = bm_sphere((0.011, 0.014, 0.010), loc=(0.018, -0.124, 1.494), u_segs=12, v_segs=10)
+        ab.add_bmesh("chief_mic_foam", bm_fm, MAT_DARK, "head", uv_mode="box", uv_weight=0.12, no_push=True)
+        # Right rear UHF comms whip antenna rising above helmet
+        whip_pts = [Vector((-0.124, 0.024, 1.564)), Vector((-0.130, 0.036, 1.662)), Vector((-0.134, 0.044, 1.752))]
+        ab.add_bmesh("chief_antenna", bm_tube_along_curve(whip_pts, 0.0028, radial_segs=6), MAT_DARK, "head", uv_mode="box", uv_weight=0.12, no_push=True)
+        bm_tip = bm_sphere((0.0055, 0.0055, 0.007), loc=(-0.134, 0.044, 1.755), u_segs=10, v_segs=8)
+        ab.add_bmesh("chief_ant_tip", bm_tip, MAT_ACCENT, "head", uv_mode="box", uv_weight=0.06, no_push=True)
+        _add_chinstrap(ab)
+
+    # -------------------------------------------------------------------------
+    # SPECIALIST EXPANSION HEADGEAR (31-35)
+    # -------------------------------------------------------------------------
+
+    elif ht == "hazmat_hood_gasmask":
+        # Hermetic chemical-yellow hazmat hood + full-face panoramic butyl gas mask + side NATO 40mm filter canister
+        _add_hood_shroud(ab, mat_id=MAT_PRIMARY, pattern="canvas", trim_mat=MAT_DARK, seam_mat=MAT_DARK)
+        # Full-face molded black butyl gas mask body sealing inside the hood face oval
+        bm_mk = bm_curved_visor(
+            center=(0.0, 0.002, 1.528),
+            rx=0.096,
+            ry=0.118,
+            z_bot=1.458,
+            z_top=1.598,
+            ang_half=0.92,
+            u_segs=26,
+            v_segs=10,
+            tilt_out=0.014,
+        )
+        ab.add_bmesh("hazmat_mask_body", bm_mk, MAT_DARK, "head", solidify=0.014, subsurf=1, uv_mode="planar_y", uv_weight=1.4, no_push=True)
+        # Wide panoramic curved full-face polycarbonate lens
+        bm_vs = bm_curved_visor(
+            center=(0.0, 0.002, 1.556),
+            rx=0.095,
+            ry=0.128,
+            z_bot=1.522,
+            z_top=1.590,
+            ang_half=0.80,
+            u_segs=24,
+            v_segs=7,
+            tilt_out=0.011,
+        )
+        ab.add_bmesh("hazmat_panoramic_visor", bm_vs, MAT_GLASS, "head", solidify=0.004, subsurf=1, uv_mode="planar_y", uv_weight=1.1, pattern="lens", no_push=True)
+        # Front speech-diaphragm snout cone + metallic emitter grille + orange exhale valve
+        bm_sn = bm_cylinder(0.026, 0.032, 22, loc=(0.0, -0.130, 1.494), rot=(math.pi * 0.5 + 0.16, 0.0, 0.0), r_top=0.020)
+        ab.add_bmesh("hazmat_snout", bm_sn, MAT_DARK, "head", bevel=0.003, uv_mode="cyl_z", uv_weight=0.4, no_push=True)
+        bm_gr = bm_cylinder(0.018, 0.006, 20, loc=(0.0, -0.146, 1.491), rot=(math.pi * 0.5 + 0.16, 0.0, 0.0))
+        ab.add_bmesh("hazmat_voice_grill", bm_gr, MAT_METAL, "head", uv_mode="planar_y", uv_weight=0.25, pattern="grill", no_push=True)
+        bm_ex = bm_cylinder(0.014, 0.014, 16, loc=(0.0, -0.134, 1.468), rot=(math.pi * 0.5 + 0.42, 0.0, 0.0))
+        ab.add_bmesh("hazmat_exhale", bm_ex, MAT_ACCENT, "head", bevel=0.002, uv_mode="cyl_z", uv_weight=0.2, no_push=True)
+        # Large cylindrical NATO 40mm side filter canister screwed onto left cheek port (+X)
+        bm_pt = bm_cylinder(0.018, 0.022, 16, loc=(0.044, -0.118, 1.488), rot=(math.pi * 0.5 + 0.10, 0.0, 0.62))
+        ab.add_bmesh("hazmat_filter_port", bm_pt, MAT_METAL, "head", uv_mode="cyl_z", uv_weight=0.18, no_push=True)
+        bm_cn = bm_cylinder(0.036, 0.044, 24, loc=(0.072, -0.114, 1.484), rot=(math.pi * 0.5 + 0.10, 0.0, 0.62))
+        ab.add_bmesh("hazmat_filter_can", bm_cn, MAT_DARK, "head", bevel=0.004, uv_mode="cyl_z", uv_weight=0.75, no_push=True)
+        bm_bd = bm_cylinder(0.0375, 0.010, 24, loc=(0.072, -0.114, 1.484), rot=(math.pi * 0.5 + 0.10, 0.0, 0.62))
+        ab.add_bmesh("hazmat_filter_ring", bm_bd, MAT_ACCENT, "head", uv_mode="cyl_z", uv_weight=0.25, no_push=True)
+        bm_in = bm_cylinder(0.030, 0.006, 22, loc=(0.088, -0.128, 1.481), rot=(math.pi * 0.5 + 0.10, 0.0, 0.62))
+        ab.add_bmesh("hazmat_filter_intake", bm_in, MAT_METAL, "head", uv_mode="planar_y", uv_weight=0.3, pattern="grill", no_push=True)
+
+    elif ht == "hydraulic_bumpcap_loupe":
+        # Low-profile steel-blue bump cap (каскетка) + left temple LED inspection flashlight + right flip-down optical loupe
+        bm_bc = bm_dome_shell(
+            center=(0.0, 0.004, 1.576),
+            rx=0.097,
+            ry=0.112,
+            rz=0.104,
+            u_segs=28,
+            v_segs=11,
+            v_start=-0.04,
+            v_end=math.pi * 0.495,
+        )
+        ab.add_bmesh("hydro_bumpcap", bm_bc, MAT_PRIMARY, "head", solidify=0.0055, subsurf=1, uv_mode="cyl_z", uv_weight=2.0, pattern="canvas", no_push=True)
+        _add_skull_liner(ab, MAT_DARK)
+        # Compact sporty micro-peak (shorter than baseball cap!)
+        bm_pk = bmesh.new()
+        nu, nv = 20, 6
+        grid = []
+        for iv in range(nv):
+            fv = iv / (nv - 1)
+            r_ext = 0.096 + fv * 0.044
+            z_drop = -0.010 * fv
+            row = []
+            for iu in range(nu):
+                fu = iu / (nu - 1)
+                ang = -math.pi * 0.5 + (fu - 0.5) * 1.48
+                arch = 0.010 * (1.0 - (2.0 * fu - 1.0) ** 2) * fv
+                row.append(bm_pk.verts.new((r_ext * 0.95 * math.cos(ang), 0.004 + r_ext * 1.07 * math.sin(ang), 1.574 + z_drop + arch)))
+            grid.append(row)
+        for iv in range(nv - 1):
+            for iu in range(nu - 1):
+                bm_pk.faces.new((grid[iv][iu], grid[iv][iu + 1], grid[iv + 1][iu + 1], grid[iv + 1][iu]))
+        ab.add_bmesh("hydro_microbill", bm_pk, MAT_PRIMARY, "head", solidify=0.0045, subsurf=1, uv_mode="planar_z", uv_weight=0.75, pattern="canvas", no_push=True)
+        # Breathable dark side vent panels & reflective piping
+        for side, sn in ((+1.0, "L"), (-1.0, "R")):
+            bm_vn = bm_box((0.008, 0.064, 0.028), loc=(side * 0.097, 0.004, 1.608), rot=(0.0, side * 0.24, 0.0))
+            ab.add_bmesh(f"hydro_vent_{sn}", bm_vn, MAT_DARK, "head", bevel=0.002, uv_mode="box", uv_weight=0.22, pattern="grill", no_push=True)
+        # Left temple-mounted cylindrical LED inspection flashlight
+        bm_cl = bm_box((0.014, 0.036, 0.022), loc=(0.102, -0.022, 1.592))
+        ab.add_bmesh("hydro_led_clip", bm_cl, MAT_DARK, "head", bevel=0.002, uv_mode="box", uv_weight=0.16, no_push=True)
+        bm_fl = bm_cylinder(0.012, 0.074, 20, loc=(0.114, -0.028, 1.592), rot=(math.pi * 0.5, 0.0, 0.0))
+        ab.add_bmesh("hydro_led_body", bm_fl, MAT_METAL, "head", bevel=0.002, uv_mode="cyl_z", uv_weight=0.4, no_push=True)
+        bm_bz = bm_cylinder(0.014, 0.014, 20, loc=(0.114, -0.064, 1.592), rot=(math.pi * 0.5, 0.0, 0.0))
+        ab.add_bmesh("hydro_led_bezel", bm_bz, MAT_ACCENT, "head", bevel=0.0015, uv_mode="cyl_z", uv_weight=0.2, no_push=True)
+        bm_ln = bm_cylinder(0.011, 0.005, 18, loc=(0.114, -0.072, 1.592), rot=(math.pi * 0.5, 0.0, 0.0))
+        ab.add_bmesh("hydro_led_lens", bm_ln, MAT_GLASS, "head", uv_mode="planar_y", uv_weight=0.18, pattern="lens", no_push=True)
+        # Clear wrap safety glasses + hinged precision optical loupe flipped down over right eye
+        _add_safety_glasses(ab, aviator=False)
+        arm_pts = [Vector((-0.032, -0.126, 1.576)), Vector((-0.032, -0.132, 1.568)), Vector((-0.032, -0.132, 1.556))]
+        ab.add_bmesh("hydro_loupe_arm", bm_tube_along_curve(arm_pts, 0.0032, radial_segs=6), MAT_METAL, "head", uv_mode="box", uv_weight=0.1, no_push=True)
+        bm_lp = bm_cylinder(0.016, 0.022, 20, loc=(-0.032, -0.134, 1.556), rot=(math.pi * 0.5, 0.0, 0.0))
+        ab.add_bmesh("hydro_loupe_barrel", bm_lp, MAT_DARK, "head", bevel=0.002, uv_mode="cyl_z", uv_weight=0.25, no_push=True)
+        bm_lr = bm_cylinder(0.017, 0.006, 20, loc=(-0.032, -0.141, 1.556), rot=(math.pi * 0.5, 0.0, 0.0))
+        ab.add_bmesh("hydro_loupe_ring", bm_lr, MAT_ACCENT, "head", uv_mode="cyl_z", uv_weight=0.15, no_push=True)
+        bm_lg = bm_cylinder(0.013, 0.005, 18, loc=(-0.032, -0.146, 1.556), rot=(math.pi * 0.5, 0.0, 0.0))
+        ab.add_bmesh("hydro_loupe_lens", bm_lg, MAT_GLASS, "head", uv_mode="planar_y", uv_weight=0.22, pattern="lens", no_push=True)
+
+    elif ht == "minerescue_red_helmet_lamp":
+        # Crimson mine-rescue helmet + heavy twin-beam dual headlamp + retractable half-visor + cable & rear battery + chinstrap
+        def mr_brim(u: float, frac: float):
+            if frac > 0.26:
+                return 0.0, 0.0
+            w = (1.0 - frac / 0.26) ** 1.5
+            front_f = max(0.0, -math.sin(u))
+            back_f = max(0.0, math.sin(u))
+            return (0.24 * front_f + 0.18 * back_f + 0.10) * w, (-0.010 * front_f - 0.024 * back_f) * w
+
+        def mr_rib(u: float, frac: float):
+            c = abs(math.cos(u))
+            ridge = math.exp(-((c / 0.14) ** 2)) * 0.020 * math.sin(frac * math.pi)
+            return ridge * 0.4, ridge
+
+        bm_sh = bm_dome_shell(
+            center=(0.0, 0.002, 1.576),
+            rx=0.106,
+            ry=0.122,
+            rz=0.118,
+            u_segs=30,
+            v_segs=13,
+            v_start=-0.07,
+            v_end=math.pi * 0.495,
+            brim_fn=mr_brim,
+            rib_fn=mr_rib,
+        )
+        ab.add_bmesh("minerescue_shell", bm_sh, MAT_PRIMARY, "head", solidify=0.006, subsurf=1, uv_mode="cyl_z", uv_weight=2.4, pattern="stripe_h", no_push=True)
+        _add_skull_liner(ab, MAT_DARK)
+        # Dual-beam twin mine-rescue headlamp unit on forehead
+        bm_hs = bm_box((0.088, 0.036, 0.042), loc=(0.0, -0.130, 1.634), rot=(0.14, 0.0, 0.0))
+        ab.add_bmesh("minerescue_lamp_box", bm_hs, MAT_DARK, "head", bevel=0.004, subsurf=1, uv_mode="box", uv_weight=0.5, no_push=True)
+        for side, sn in ((+1.0, "L"), (-1.0, "R")):
+            bm_bz = bm_cylinder(0.018, 0.022, 20, loc=(side * 0.024, -0.146, 1.632), rot=(math.pi * 0.5 + 0.14, 0.0, 0.0))
+            ab.add_bmesh(f"minerescue_bezel_{sn}", bm_bz, MAT_METAL, "head", bevel=0.002, uv_mode="cyl_z", uv_weight=0.28, no_push=True)
+            bm_ln = bm_cylinder(0.015, 0.005, 18, loc=(side * 0.024, -0.157, 1.630), rot=(math.pi * 0.5 + 0.14, 0.0, 0.0))
+            ab.add_bmesh(f"minerescue_lens_{sn}", bm_ln, MAT_GLASS, "head", uv_mode="planar_y", uv_weight=0.25, pattern="lens", no_push=True)
+        bm_bar = bm_box((0.078, 0.012, 0.008), loc=(0.0, -0.146, 1.654), rot=(0.14, 0.0, 0.0))
+        ab.add_bmesh("minerescue_lamp_bar", bm_bar, MAT_ACCENT, "head", bevel=0.0015, uv_mode="box", uv_weight=0.15, no_push=True)
+        # Armored side power cord to rear battery block
+        cord_pts = [
+            Vector((0.044, -0.126, 1.634)),
+            Vector((0.106, -0.056, 1.622)),
+            Vector((0.112, 0.044, 1.616)),
+            Vector((0.032, 0.130, 1.614)),
+        ]
+        ab.add_bmesh("minerescue_cord", bm_tube_along_curve(cord_pts, 0.0045, radial_segs=8), MAT_DARK, "head", uv_mode="box", uv_weight=0.2, no_push=True)
+        bm_bat = bm_box((0.068, 0.028, 0.044), loc=(0.0, 0.130, 1.612))
+        ab.add_bmesh("minerescue_battery", bm_bat, MAT_DARK, "head", bevel=0.004, uv_mode="box", uv_weight=0.35, no_push=True)
+        # Retractable smoked half-visor over eyes
+        bm_hv = bm_curved_visor((0.0, 0.002, 1.558), 0.108, 0.130, 1.528, 1.584, ang_half=1.14, u_segs=24, v_segs=6, tilt_out=0.008)
+        ab.add_bmesh("minerescue_halfvisor", bm_hv, MAT_GLASS, "head", solidify=0.004, subsurf=1, uv_mode="planar_y", uv_weight=0.85, pattern="lens", no_push=True)
+        _add_chinstrap(ab)
+
+    elif ht == "security_patrol_cap_earpiece":
+        # Structured flat-top dark-navy security patrol kepi cap + gold cord + brass shield badge + coiled acoustic earpiece + aviators
+        bm_cr = bm_cylinder(0.097, 0.088, 32, loc=(0.0, 0.004, 1.622), r_top=0.102)
+        for v in bm_cr.verts:
+            v.co.x *= 0.98
+            v.co.y = 0.004 + (v.co.y - 0.004) * 1.12
+        ab.add_bmesh("sec_patrol_crown", bm_cr, MAT_PRIMARY, "head", bevel=0.009, subsurf=1, uv_mode="cyl_z", uv_weight=2.1, pattern="canvas", no_push=True)
+        _add_skull_liner(ab, MAT_DARK)
+        # Glossy stiff dark patrol peak/bill
+        bm_pk = bmesh.new()
+        nu, nv = 22, 7
+        grid = []
+        for iv in range(nv):
+            fv = iv / (nv - 1)
+            r_ext = 0.096 + fv * 0.064
+            z_drop = -0.022 * fv
+            row = []
+            for iu in range(nu):
+                fu = iu / (nu - 1)
+                ang = -math.pi * 0.5 + (fu - 0.5) * 1.56
+                arch = 0.012 * (1.0 - (2.0 * fu - 1.0) ** 2) * fv
+                row.append(bm_pk.verts.new((r_ext * 0.96 * math.cos(ang), 0.004 + r_ext * 1.09 * math.sin(ang), 1.576 + z_drop + arch)))
+            grid.append(row)
+        for iv in range(nv - 1):
+            for iu in range(nu - 1):
+                bm_pk.faces.new((grid[iv][iu], grid[iv][iu + 1], grid[iv + 1][iu + 1], grid[iv + 1][iu]))
+        ab.add_bmesh("sec_patrol_visor", bm_pk, MAT_DARK, "head", solidify=0.005, subsurf=1, uv_mode="planar_z", uv_weight=0.95, no_push=True)
+        # Gold braided cap cord across visor base & side brass buttons
+        cord_pts = [
+            Vector((math.cos(-math.pi * 0.5 + (i / 18 - 0.5) * 2.10) * 0.099, 0.004 + math.sin(-math.pi * 0.5 + (i / 18 - 0.5) * 2.10) * 0.114, 1.584))
+            for i in range(19)
+        ]
+        ab.add_bmesh("sec_gold_cord", bm_tube_along_curve(cord_pts, 0.0042, radial_segs=8), MAT_ACCENT, "head", uv_mode="box", uv_weight=0.25, no_push=True)
+        for side, sn in ((+1.0, "L"), (-1.0, "R")):
+            bm_bt = bm_cylinder(0.007, 0.006, 12, loc=(side * 0.092, -0.036, 1.584), rot=(0.0, math.pi * 0.5, 0.0))
+            ab.add_bmesh(f"sec_button_{sn}", bm_bt, MAT_METAL, "head", uv_mode="box", uv_weight=0.08, no_push=True)
+        # Raised metallic security shield badge centered on cap front
+        bm_bg = bm_box((0.034, 0.010, 0.042), loc=(0.0, -0.114, 1.622))
+        ab.add_bmesh("sec_badge", bm_bg, MAT_METAL, "head", bevel=0.003, uv_mode="planar_y", uv_weight=0.45, pattern="badge", no_push=True)
+        # Right-ear security earpiece + genuine 3D helical coiled acoustic wire down neck
+        bm_ep = bm_sphere((0.010, 0.012, 0.014), loc=(-0.094, 0.006, 1.544), u_segs=12, v_segs=10)
+        ab.add_bmesh("sec_earbud", bm_ep, MAT_DARK, "head", uv_mode="box", uv_weight=0.1, no_push=True)
+        hook_pts = [
+            Vector((-0.094, 0.006, 1.546)),
+            Vector((-0.098, 0.016, 1.566)),
+            Vector((-0.096, 0.032, 1.552)),
+            Vector((-0.090, 0.034, 1.522)),
+        ]
+        ab.add_bmesh("sec_earhook", bm_tube_along_curve(hook_pts, 0.0032, radial_segs=6), MAT_STRIPE, "head", uv_mode="box", uv_weight=0.1, no_push=True)
+        coil_pts = []
+        for i in range(32):
+            t = i / 31
+            z = 1.522 - t * 0.116
+            bx = -0.090 + t * 0.012
+            by = 0.034 - t * 0.016
+            ang = t * 11.0 * math.pi
+            coil_pts.append(Vector((bx + 0.0065 * math.cos(ang), by + 0.0065 * math.sin(ang), z)))
+        ab.add_bmesh("sec_acoustic_coil", bm_tube_along_curve(coil_pts, 0.0026, radial_segs=6), MAT_STRIPE, "neck", uv_mode="box", uv_weight=0.22, no_push=True)
+        _add_safety_glasses(ab, aviator=True)
+
+    elif ht == "geologist_pith_sunhat":
+        # Classic tall-domed expedition cork pith sun helmet + top ventilator button + pleated puggaree band + brass field loupe
+        def pith_brim(u: float, frac: float):
+            if frac > 0.30:
+                return 0.0, 0.0
+            w = (1.0 - frac / 0.30) ** 1.45
+            front_f = max(0.0, -math.sin(u))
+            back_f = max(0.0, math.sin(u))
+            br_r = (0.42 + 0.24 * front_f + 0.28 * back_f) * w
+            br_z = (-0.026 - 0.014 * front_f - 0.016 * back_f) * w
+            return br_r, br_z
+
+        bm_ph = bm_dome_shell(
+            center=(0.0, 0.002, 1.584),
+            rx=0.102,
+            ry=0.118,
+            rz=0.128,
+            u_segs=34,
+            v_segs=14,
+            v_start=-0.05,
+            v_end=math.pi * 0.495,
+            brim_fn=pith_brim,
+        )
+        ab.add_bmesh("geo_pith_shell", bm_ph, MAT_PRIMARY, "head", solidify=0.006, subsurf=1, uv_mode="cyl_z", uv_weight=2.6, pattern="canvas", no_push=True)
+        _add_skull_liner(ab, MAT_DARK)
+        # Top ventilator cap button
+        bm_vt = bm_cylinder(0.018, 0.011, 20, loc=(0.0, 0.002, 1.716), r_top=0.015)
+        ab.add_bmesh("geo_vent_cap", bm_vt, MAT_PRIMARY, "head", bevel=0.003, uv_mode="planar_z", uv_weight=0.2, pattern="canvas", no_push=True)
+        # Pleated saddle-tan puggaree hatband wrapping base of crown
+        bm_pg = bmesh.new()
+        nu, nv = 34, 6
+        grid = []
+        for iv in range(nv):
+            fv = iv / (nv - 1)
+            z = 1.592 + fv * 0.034
+            pleat = 0.0025 * math.sin(fv * math.pi * 4.0)
+            rx = 0.113 - 0.007 * fv + pleat
+            ry = 0.129 - 0.007 * fv + pleat
+            row = []
+            for iu in range(nu):
+                u = 2.0 * math.pi * iu / nu
+                row.append(bm_pg.verts.new((rx * math.cos(u), 0.002 + ry * math.sin(u), z)))
+            grid.append(row)
+        for iv in range(nv - 1):
+            for iu in range(nu):
+                iu1 = (iu + 1) % nu
+                bm_pg.faces.new((grid[iv][iu], grid[iv][iu1], grid[iv + 1][iu1], grid[iv + 1][iu]))
+        ab.add_bmesh("geo_puggaree", bm_pg, MAT_ACCENT, "head", solidify=0.004, subsurf=1, uv_mode="cyl_z", uv_weight=0.7, pattern="ribbed", no_push=True)
+        # Geologist's brass 10x hand-lens loupe clipped visibly to the right hatband
+        bm_lc = bm_box((0.012, 0.036, 0.022), loc=(-0.114, -0.026, 1.610), rot=(0.15, 0.0, 0.22))
+        ab.add_bmesh("geo_loupe_case", bm_lc, MAT_METAL, "head", bevel=0.003, uv_mode="box", uv_weight=0.22, no_push=True)
+        bm_lr = bm_cylinder(0.016, 0.010, 20, loc=(-0.120, -0.048, 1.606), rot=(0.0, math.pi * 0.5, 0.22))
+        ab.add_bmesh("geo_loupe_rim", bm_lr, MAT_METAL, "head", bevel=0.002, uv_mode="cyl_z", uv_weight=0.22, no_push=True)
+        bm_lg = bm_cylinder(0.012, 0.005, 18, loc=(-0.122, -0.048, 1.606), rot=(0.0, math.pi * 0.5, 0.22))
+        ab.add_bmesh("geo_loupe_glass", bm_lg, MAT_GLASS, "head", uv_mode="planar_y", uv_weight=0.2, pattern="lens", no_push=True)
+        _add_chinstrap(ab)
+
+    # -------------------------------------------------------------------------
+    # EXPEDITION EXPANSION HEADGEAR (36-40)
+    # -------------------------------------------------------------------------
+
+    elif ht == "swamp_souwester_rainhat":
+        # Storm-yellow waterproof oilskin sou'wester with upturned front visor & dramatic long rear rain tail
+        bm_cr = bm_dome_shell(
+            center=(0.0, 0.004, 1.578),
+            rx=0.100,
+            ry=0.116,
+            rz=0.106,
+            u_segs=32,
+            v_segs=12,
+            v_start=-0.04,
+            v_end=math.pi * 0.495,
+        )
+        ab.add_bmesh("swamp_crown", bm_cr, MAT_PRIMARY, "head", solidify=0.0055, subsurf=1, uv_mode="cyl_z", uv_weight=1.8, no_push=True)
+        _add_skull_liner(ab, MAT_DARK)
+        # Iconic asymmetric sou'wester brim: short upturned front bill -> huge cascading rear rain gutter tail!
+        bm_br = bmesh.new()
+        nu, nv = 42, 10
+        grid = []
+        for iv in range(nv):
+            fv = iv / (nv - 1)
+            row = []
+            for iu in range(nu):
+                u = 2.0 * math.pi * iu / nu
+                front_f = max(0.0, -math.sin(u))
+                back_f = max(0.0, math.sin(u))
+                side_f = abs(math.cos(u))
+                r_ext = (0.046 * front_f + 0.064 * side_f + 0.138 * (back_f ** 1.3)) * fv
+                rx = 0.098 + r_ext * 0.88
+                ry = 0.114 + r_ext
+                # Front curls slightly up; sides slope down; back cascades far down over neck
+                z_off = (0.018 * (front_f ** 1.6) - 0.026 * side_f - 0.088 * (back_f ** 1.25)) * (fv ** 1.15)
+                row.append(bm_br.verts.new((rx * math.cos(u), 0.004 + ry * math.sin(u), 1.578 + z_off)))
+            grid.append(row)
+        for iv in range(nv - 1):
+            for iu in range(nu):
+                iu1 = (iu + 1) % nu
+                bm_br.faces.new((grid[iv][iu], grid[iv][iu1], grid[iv + 1][iu1], grid[iv + 1][iu]))
+        ab.add_bmesh("swamp_souwester_brim", bm_br, MAT_PRIMARY, "head", solidify=0.005, subsurf=1, uv_mode="planar_z", uv_weight=2.4, pattern="ribbed", no_push=True)
+        # Front marine reflective patch & dark waterproof chin ties
+        bm_pt = bm_box((0.036, 0.008, 0.018), loc=(0.0, -0.115, 1.612), rot=(0.24, 0.0, 0.0))
+        ab.add_bmesh("swamp_refl_patch", bm_pt, MAT_STRIPE, "head", bevel=0.002, uv_mode="planar_y", uv_weight=0.25, pattern="stripe_h", no_push=True)
+        _add_chinstrap(ab)
+
+    elif ht == "taiga_fur_cap_earflaps":
+        # Siberian taiga fur treukh/malakhai: quilted leather crown + triple plush fur flaps + round brass expedition goggles
+        bm_cr = bm_dome_shell(
+            center=(0.0, 0.004, 1.582),
+            rx=0.102,
+            ry=0.116,
+            rz=0.114,
+            u_segs=30,
+            v_segs=12,
+            v_start=0.04,
+            v_end=math.pi * 0.495,
+        )
+        ab.add_bmesh("taiga_leather_crown", bm_cr, MAT_LEATHER, "head", solidify=0.008, subsurf=1, uv_mode="cyl_z", uv_weight=1.6, pattern="ribbed", no_push=True)
+        _add_skull_liner(ab, MAT_DARK)
+        # Plush front upturned fur visor crest
+        bm_fr = bm_curved_visor((0.0, 0.004, 1.622), 0.108, 0.125, 1.582, 1.662, ang_half=0.96, u_segs=22, v_segs=6, tilt_out=0.018)
+        ab.add_bmesh("taiga_front_fur", bm_fr, MAT_PRIMARY, "head", solidify=0.022, subsurf=1, uv_mode="planar_y", uv_weight=1.2, pattern="fur", no_push=True)
+        # Swept angled-outward treukh side earflaps (fur inner + leather outer backing + rawhide ties)
+        for side, sn in ((+1.0, "L"), (-1.0, "R")):
+            bm_fi = bm_box((0.022, 0.084, 0.128), loc=(side * 0.106, 0.012, 1.528), rot=(0.12, -side * 0.22, -side * 0.12), segs=2)
+            ab.add_bmesh(f"taiga_ear_fur_{sn}", bm_fi, MAT_ACCENT, "head", bevel=0.008, subsurf=1, uv_mode="box", uv_weight=0.75, pattern="fur", no_push=True)
+            bm_fo = bm_box((0.010, 0.072, 0.110), loc=(side * 0.118, 0.014, 1.530), rot=(0.12, -side * 0.22, -side * 0.12))
+            ab.add_bmesh(f"taiga_ear_leather_{sn}", bm_fo, MAT_LEATHER, "head", bevel=0.004, uv_mode="box", uv_weight=0.4, no_push=True)
+            pts = [Vector((side * 0.118, 0.010, 1.466)), Vector((side * 0.108, -0.006, 1.430))]
+            ab.add_bmesh(f"taiga_tie_{sn}", bm_tube_along_curve(pts, 0.0038, radial_segs=6), MAT_LEATHER, "head", uv_mode="box", uv_weight=0.08, no_push=True)
+        # Broad trapezoidal rear wolf/fox fur nape cape
+        bm_bk = bm_curved_visor((0.0, 0.004, 1.522), 0.108, 0.122, 1.456, 1.586, ang_half=1.08, u_segs=20, v_segs=6, tilt_out=0.014)
+        bmesh.ops.rotate(bm_bk, cent=(0.0, 0.004, 1.522), matrix=Euler((0, 0, math.pi)).to_matrix(), verts=bm_bk.verts)
+        ab.add_bmesh("taiga_nape_fur", bm_bk, MAT_PRIMARY, "head", solidify=0.020, subsurf=1, uv_mode="cyl_z", uv_weight=1.0, pattern="fur", no_push=True)
+        # Round vintage brass expedition goggles perched on front fur brow
+        _add_goggles(ab, z_center=1.628, y_front=-0.138, round_style=True, frame_mat=MAT_METAL, strap_rad_x=0.116, strap_rad_y=0.134, on_forehead=True)
+
+    elif ht == "alpine_helmet_goggles_buff":
+        # Faceted glacier-turquoise climbing helmet + vents + orange lamp clips + mountain goggles + thermal neck buff + chinstrap
+        def alp_facet(u: float, frac: float):
+            c = abs(math.cos(u))
+            sf = math.sin(frac * math.pi)
+            spine = math.exp(-((c / 0.18) ** 2)) * 0.012 * sf
+            cheek = math.exp(-(((c - 0.58) / 0.14) ** 2)) * 0.009 * sf
+            return (spine + cheek) * 0.5, spine + cheek * 0.6
+
+        bm_sh = bm_dome_shell(
+            center=(0.0, 0.002, 1.576),
+            rx=0.104,
+            ry=0.119,
+            rz=0.114,
+            u_segs=30,
+            v_segs=13,
+            v_start=-0.04,
+            v_end=math.pi * 0.495,
+            rib_fn=alp_facet,
+        )
+        ab.add_bmesh("alpine_shell", bm_sh, MAT_PRIMARY, "head", solidify=0.006, subsurf=1, uv_mode="cyl_z", uv_weight=2.3, no_push=True)
+        _add_skull_liner(ab, MAT_DARK)
+        # Six dark aerodynamic side vent slots & 4 orange headlamp retention clips
+        for side, sn in ((+1.0, "L"), (-1.0, "R")):
+            for idx_v, dy in enumerate((-0.044, 0.0, 0.044)):
+                bm_v = bm_box((0.010, 0.024, 0.011), loc=(side * 0.100, dy, 1.624 - abs(dy) * 0.25), rot=(0.0, side * 0.46, 0.0))
+                ab.add_bmesh(f"alpine_vent_{sn}_{idx_v}", bm_v, MAT_DARK, "head", bevel=0.002, uv_mode="box", uv_weight=0.09, no_push=True)
+            for idx_c, dy in enumerate((-0.072, 0.072)):
+                bm_c = bm_box((0.010, 0.016, 0.020), loc=(side * 0.091, dy, 1.592), rot=(0.0, 0.0, side * 0.65))
+                ab.add_bmesh(f"alpine_clip_{sn}_{idx_c}", bm_c, MAT_ACCENT, "head", bevel=0.002, uv_mode="box", uv_weight=0.08, no_push=True)
+        # Wide panoramic mountain glacier goggles on brow
+        _add_goggles(ab, z_center=1.608, y_front=-0.128, round_style=False, frame_mat=MAT_ACCENT, strap_rad_x=0.110, strap_rad_y=0.128, on_forehead=True)
+        # Insulated wind-blocking thermal neck buff & alpine chinstrap
+        _add_neck_buff(ab, mat_id=MAT_DARK, trim_mat=MAT_ACCENT, high_face=False, pattern="knit")
+        _add_chinstrap(ab)
+
+    elif ht == "desert_keffiyeh_goggles":
+        # Woven sand shemagh/keffiyeh head wrap + braided black agal double-ring + draped neck wrap + desert sand goggles
+        def cloth_fold(u: float, frac: float):
+            fold = 0.018 * math.sin(u * 5.0 + frac * 4.0) * math.sin(frac * math.pi)
+            return fold, 0.004 * math.cos(u * 3.0) * math.sin(frac * math.pi)
+
+        bm_cr = bm_dome_shell(
+            center=(0.0, 0.004, 1.576),
+            rx=0.102,
+            ry=0.118,
+            rz=0.112,
+            u_segs=32,
+            v_segs=13,
+            v_start=-0.06,
+            v_end=math.pi * 0.495,
+            rib_fn=cloth_fold,
+        )
+        ab.add_bmesh("desert_shemagh_crown", bm_cr, MAT_PRIMARY, "head", solidify=0.0055, subsurf=1, uv_mode="cyl_z", uv_weight=2.0, pattern="shemagh", no_push=True)
+        _add_skull_liner(ab, MAT_PRIMARY)
+        # Flowing back & side keffiyeh drape curtain over ears & nape
+        bm_dr = bmesh.new()
+        nu, nv = 26, 9
+        grid = []
+        for iv in range(nv):
+            fv = iv / (nv - 1)
+            z = 1.422 + fv * 0.166
+            flare = 0.018 * ((1.0 - fv) ** 1.4)
+            row = []
+            for iu in range(nu):
+                fu = iu / (nu - 1)
+                u = math.pi * 0.5 + (fu - 0.5) * 4.10
+                wave = 0.005 * math.sin(fu * math.pi * 6.0) * (1.0 - fv)
+                rx = 0.104 + flare + wave
+                ry = 0.118 + flare + wave
+                row.append(bm_dr.verts.new((rx * math.cos(u), 0.004 + ry * math.sin(u), z)))
+            grid.append(row)
+        for iv in range(nv - 1):
+            for iu in range(nu - 1):
+                bm_dr.faces.new((grid[iv][iu], grid[iv][iu + 1], grid[iv + 1][iu + 1], grid[iv + 1][iu]))
+        ab.add_bmesh("desert_shemagh_drape", bm_dr, MAT_PRIMARY, "head", solidify=0.005, subsurf=1, uv_mode="cyl_z", uv_weight=2.0, pattern="shemagh", no_push=True)
+        # Iconic braided black double-ring Agal headband
+        for idx_a, (z_ag, rx_ag, ry_ag) in enumerate(((1.616, 0.104, 0.120), (1.632, 0.098, 0.114))):
+            ag_pts = [
+                Vector((rx_ag * math.cos(2.0 * math.pi * i / 36), 0.004 + ry_ag * math.sin(2.0 * math.pi * i / 36), z_ag + 0.002 * math.sin(i * 1.4)))
+                for i in range(36)
+            ]
+            ab.add_bmesh(f"desert_agal_{idx_a}", bm_tube_along_curve(ag_pts, 0.0085, radial_segs=8, closed=True), MAT_DARK, "head", uv_mode="cyl_z", uv_weight=0.35, no_push=True)
+        # Lower wrapped shemagh face/neck scarf & asymmetric draped scarf tail
+        _add_neck_buff(ab, mat_id=MAT_PRIMARY, trim_mat=MAT_ACCENT, high_face=True, pattern="shemagh")
+        tail_pts = [
+            Vector((0.068, -0.072, 1.466)),
+            Vector((0.078, -0.088, 1.430)),
+            Vector((0.070, -0.096, 1.384)),
+        ]
+        ab.add_bmesh("desert_scarf_tail", bm_tube_along_curve(tail_pts, 0.015, radial_segs=8, flat_aspect=0.35), MAT_PRIMARY, "neck", uv_mode="box", uv_weight=0.35, pattern="shemagh", no_push=True)
+        # Dust-proof desert sand goggles over eyes
+        _add_goggles(ab, z_center=1.558, y_front=-0.116, round_style=False, frame_mat=MAT_DARK, strap_rad_x=0.106, strap_rad_y=0.122, on_forehead=False)
+
+    elif ht == "nightshift_beanie_dual_lamp":
+        # Midnight-black fleece beanie + silver reflex cuff + twin-barrel aluminum floodlight projector + 3-point Y-strap + rear strobe pack
+        bm_bn = bm_dome_shell(
+            center=(0.0, 0.004, 1.572),
+            rx=0.096,
+            ry=0.112,
+            rz=0.110,
+            u_segs=28,
+            v_segs=11,
+            v_start=-0.06,
+            v_end=math.pi * 0.495,
+        )
+        ab.add_bmesh("night_fleece_beanie", bm_bn, MAT_PRIMARY, "head", solidify=0.0065, subsurf=1, uv_mode="cyl_z", uv_weight=1.9, pattern="canvas", no_push=True)
+        _add_skull_liner(ab, MAT_DARK)
+        # Open-ring folded cuff with high-vis silver reflective trim band
+        bm_cf = bmesh.new()
+        nu, nv = 30, 5
+        grid = []
+        for iv in range(nv):
+            fv = iv / (nv - 1)
+            z = 1.564 + fv * 0.044
+            rx = 0.103 - 0.002 * fv
+            ry = 0.118 - 0.002 * fv
+            row = []
+            for iu in range(nu):
+                u = 2.0 * math.pi * iu / nu
+                row.append(bm_cf.verts.new((rx * math.cos(u), 0.004 + ry * math.sin(u), z)))
+            grid.append(row)
+        for iv in range(nv - 1):
+            for iu in range(nu):
+                iu1 = (iu + 1) % nu
+                bm_cf.faces.new((grid[iv][iu], grid[iv][iu1], grid[iv + 1][iu1], grid[iv + 1][iu]))
+        ab.add_bmesh("night_beanie_cuff", bm_cf, MAT_PRIMARY, "head", solidify=0.006, subsurf=1, uv_mode="cyl_z", uv_weight=1.0, pattern="canvas", no_push=True)
+        # Reflective horizontal cuff stripe
+        st_pts = [
+            Vector((math.cos(2.0 * math.pi * i / 32) * 0.109, 0.004 + math.sin(2.0 * math.pi * i / 32) * 0.124, 1.584))
+            for i in range(32)
+        ]
+        ab.add_bmesh("night_cuff_reflex", bm_tube_along_curve(st_pts, 0.0055, radial_segs=8, closed=True, flat_aspect=0.35), MAT_STRIPE, "head", uv_mode="cyl_z", uv_weight=0.35, pattern="stripe_h", no_push=True)
+        # Heavy twin-spotlight machined aluminum floodlight assembly across forehead
+        bm_br = bm_box((0.096, 0.024, 0.032), loc=(0.0, -0.126, 1.616), rot=(0.14, 0.0, 0.0))
+        ab.add_bmesh("night_lamp_bridge", bm_br, MAT_DARK, "head", bevel=0.004, uv_mode="box", uv_weight=0.4, no_push=True)
+        bm_led = bm_box((0.044, 0.010, 0.008), loc=(0.0, -0.138, 1.628), rot=(0.14, 0.0, 0.0))
+        ab.add_bmesh("night_cyan_bar", bm_led, MAT_ACCENT, "head", bevel=0.0015, uv_mode="box", uv_weight=0.18, no_push=True)
+        for side, sn in ((+1.0, "L"), (-1.0, "R")):
+            bm_bar = bm_cylinder(0.019, 0.042, 22, loc=(side * 0.030, -0.138, 1.616), rot=(math.pi * 0.5 + 0.14, 0.0, 0.0))
+            ab.add_bmesh(f"night_spot_barrel_{sn}", bm_bar, MAT_METAL, "head", bevel=0.0025, uv_mode="cyl_z", uv_weight=0.45, no_push=True)
+            bm_fin = bm_cylinder(0.021, 0.010, 22, loc=(side * 0.030, -0.148, 1.614), rot=(math.pi * 0.5 + 0.14, 0.0, 0.0))
+            ab.add_bmesh(f"night_spot_fin_{sn}", bm_fin, MAT_DARK, "head", uv_mode="cyl_z", uv_weight=0.2, no_push=True)
+            bm_ln = bm_cylinder(0.016, 0.005, 20, loc=(side * 0.030, -0.159, 1.613), rot=(math.pi * 0.5 + 0.14, 0.0, 0.0))
+            ab.add_bmesh(f"night_spot_lens_{sn}", bm_ln, MAT_GLASS, "head", uv_mode="planar_y", uv_weight=0.28, pattern="lens", no_push=True)
+        # 3-point Y-strap harness: horizontal reflective head strap + overhead stabilizer crown strap
+        h_pts = [
+            Vector((math.cos(2.0 * math.pi * i / 32) * 0.107, 0.004 + math.sin(2.0 * math.pi * i / 32) * 0.123, 1.612))
+            for i in range(32)
+        ]
+        ab.add_bmesh("night_hstrap", bm_tube_along_curve(h_pts, 0.0075, radial_segs=8, closed=True, flat_aspect=0.35), MAT_STRIPE, "head", uv_mode="cyl_z", uv_weight=0.32, pattern="stripe_h", no_push=True)
+        top_pts = []
+        for i in range(19):
+            a = 0.25 + (math.pi - 0.50) * i / 18
+            y = 0.004 - 0.122 * math.cos(a)
+            z = 1.576 + 0.120 * math.sin(a)
+            top_pts.append(Vector((0.0, y, z)))
+        ab.add_bmesh("night_top_strap", bm_tube_along_curve(top_pts, 0.0075, radial_segs=8, flat_aspect=0.32), MAT_DARK, "head", uv_mode="box", uv_weight=0.25, no_push=True)
+        # Rear battery pack with cyan safety tail-light strip
+        bm_bat = bm_box((0.064, 0.026, 0.040), loc=(0.0, 0.124, 1.608))
+        ab.add_bmesh("night_battery", bm_bat, MAT_DARK, "head", bevel=0.0035, uv_mode="box", uv_weight=0.35, no_push=True)
+        bm_tl = bm_box((0.048, 0.006, 0.010), loc=(0.0, 0.138, 1.608))
+        ab.add_bmesh("night_tail_led", bm_tl, MAT_ACCENT, "head", bevel=0.001, uv_mode="box", uv_weight=0.14, no_push=True)
 
     else:
         raise ValueError(f"Unknown head_type: {ht}")
