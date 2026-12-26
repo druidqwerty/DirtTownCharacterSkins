@@ -1,9 +1,8 @@
 """Dirt Town: Character Skins Pack Steam Workshop uploader (AppID 5275590).
 
 Uses G:\\Steam\\steamapps\\common\\Dirt Town\\steam_api64.dll (ISteamUGC v018).
-POLICY CHECK: strictly allows only root-level dxgi.dll (verified against --expected-dll-sha256),
-character_skins/*.skin|*.png|skins.toml, and root README.txt / LICENSE / SHA256SUMS.txt.
-Refuses any other executable, script, or DLL.
+GUIDE-ONLY POLICY CHECK: strictly allows only root-level plain-text README.txt
+and LICENSE. Refuses all binaries, DLLs, scripts, archives, and subdirectories.
 """
 import ctypes as C
 import hashlib
@@ -20,10 +19,12 @@ VISIBILITY = {"public": 0, "friendsOnly": 1, "private": 2, "unlisted": 3}
 FORBIDDEN_EXTS = {
     ".dll", ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".scr", ".com",
     ".msi", ".hta", ".js", ".jse", ".wsf", ".wsh", ".lnk", ".pif",
-    ".sys", ".drv", ".ocx", ".cpl", ".reg", ".jar", ".pyz",
+    ".sys", ".drv", ".ocx", ".cpl", ".reg", ".jar", ".pyz", ".py",
+    ".sh", ".zip", ".7z", ".rar", ".tar", ".gz", ".bz2", ".xz",
+    ".cab", ".iso", ".bin", ".so", ".dylib", ".pyd", ".whl",
+    ".pkg", ".deb", ".rpm", ".appx", ".msix",
 }
-ALLOWED_ROOT_DOCS = {"readme.txt", "readme.md", "license", "sha256sums.txt"}
-ALLOWED_SKIN_EXTS = {".skin", ".png", ".toml"}
+ALLOWED_ROOT_DOCS = {"readme.txt", "license"}
 
 
 class CreateItemResult(C.Structure):
@@ -62,47 +63,40 @@ def read_page(path):
     return page
 
 
-def verify_content_policy(content_dir, expected_dll_sha256=None):
-    found_dxgi = None
-    skin_files = 0
-    for root, _, files in os.walk(content_dir):
+def verify_content_policy(content_dir):
+    found_docs = set()
+    for root, dirs, files in os.walk(content_dir):
+        if dirs:
+            fail(f"POLICY VIOLATION (guide-only): subdirectories forbidden in Workshop content: {dirs}")
         for fn in files:
             full_path = os.path.join(root, fn)
             rel = os.path.relpath(full_path, content_dir).replace("\\", "/")
             rel_low = rel.lower()
             ext = os.path.splitext(fn)[1].lower()
 
-            if rel_low == "dxgi.dll":
-                raw = open(full_path, "rb").read()
-                if len(raw) < 0x100 or raw[:2] != b"MZ":
-                    fail(f"INVALID DLL: {full_path} is not a valid PE binary")
-                sha = hashlib.sha256(raw).hexdigest().upper()
-                if expected_dll_sha256 and sha != expected_dll_sha256.upper():
-                    fail(f"dxgi.dll SHA-256 mismatch: got {sha}, expected {expected_dll_sha256.upper()}")
-                found_dxgi = (full_path, len(raw), sha)
-                continue
-
             if ext in FORBIDDEN_EXTS:
-                fail(f"POLICY VIOLATION: forbidden file {rel} in Workshop content!")
+                fail(f"POLICY VIOLATION (guide-only): forbidden file {rel} in Workshop content!")
 
-            if rel_low.startswith("character_skins/"):
-                if ext not in ALLOWED_SKIN_EXTS:
-                    fail(f"POLICY VIOLATION: unexpected file extension in character_skins/: {rel}")
-                skin_files += 1
-                continue
+            if rel_low not in ALLOWED_ROOT_DOCS:
+                fail(f"POLICY VIOLATION (guide-only): unexpected file in Workshop content: {rel}")
 
-            if rel_low in ALLOWED_ROOT_DOCS:
-                continue
+            raw = open(full_path, "rb").read()
+            if b"\x00" in raw:
+                fail(f"POLICY VIOLATION (guide-only): binary data detected in {rel}")
+            try:
+                raw.decode("utf-8")
+            except UnicodeDecodeError:
+                fail(f"POLICY VIOLATION (guide-only): non-UTF-8 file {rel}")
 
-            fail(f"POLICY VIOLATION: unexpected file in Workshop content: {rel}")
+            found_docs.add(rel_low)
 
-    if not found_dxgi:
-        fail("Missing required root dxgi.dll in Workshop content!")
-    if skin_files < 221:
-        fail(f"Expected >= 221 files in character_skins/, found {skin_files}")
+    missing = ALLOWED_ROOT_DOCS - found_docs
+    if missing:
+        fail(f"Missing required guide-only root text file(s): {sorted(missing)}")
+
     print(
-        f"Policy check PASS: dxgi.dll ({found_dxgi[1]} B, SHA-256={found_dxgi[2]}), "
-        f"character_skins/ ({skin_files} files), zero forbidden files.",
+        f"Policy check PASS (guide-only): {sorted(found_docs)}, "
+        f"zero binaries/scripts/archives/subdirs.",
         flush=True,
     )
 
@@ -167,7 +161,7 @@ def wait_call(api, utils, call, struct_cls, callback_id, label, timeout_sec=300)
 
 
 def main():
-    usage = "Usage: dt_skins_wsupload.py <workshop_dir> <change_note> [--desc-only] [--expected-dll-sha256 HEX]"
+    usage = "Usage: dt_skins_wsupload.py <workshop_dir> <change_note> [--desc-only]"
     if len(sys.argv) < 3:
         fail(usage)
     ws_dir = os.path.abspath(sys.argv[1])
@@ -175,17 +169,11 @@ def main():
     extra = sys.argv[3:]
 
     desc_only = False
-    expected_dll_sha256 = None
-    i = 0
-    while i < len(extra):
-        if extra[i] == "--desc-only":
+    for arg in extra:
+        if arg == "--desc-only":
             desc_only = True
-        elif extra[i] == "--expected-dll-sha256" and i + 1 < len(extra):
-            i += 1
-            expected_dll_sha256 = extra[i].strip()
         else:
-            fail(f"Unknown argument: {extra[i]}")
-        i += 1
+            fail(f"Unknown argument: {arg}")
 
     content_dir = os.path.join(ws_dir, "content")
     preview_path = os.path.join(ws_dir, "preview.png")
@@ -200,7 +188,7 @@ def main():
             fail(f"Missing preview: {preview_path}")
         if os.path.getsize(preview_path) >= 1024 * 1024:
             fail(f"preview.png >= 1 MiB ({os.path.getsize(preview_path)} bytes)")
-        verify_content_policy(content_dir, expected_dll_sha256=expected_dll_sha256)
+        verify_content_policy(content_dir)
 
     en_page = read_page(en_path)
     ru_page = read_page(ru_path)

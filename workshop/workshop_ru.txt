@@ -1,55 +1,62 @@
-title=Dirt Town: Набор скинов персонажей (20 3D-образов + Гардероб F8)
+title=Dirt Town: Набор скинов персонажей (20 3D-образов + Гардероб F8) [Гайд • GitHub]
 visibility=public
 description=[url=https://boosty.to/lrgpp][img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/baec6e08084ca067fe44e9e6da0fde03a704ab43/docs/banner.png[/img][/url]
 description=Бесплатно, исходники открыты. Код пишет нейросеть, а с меня — постановка задач, тесты и время. Если мод сделал игру лучше: [url=https://boosty.to/lrgpp]поддержать на Boosty[/url].
 description=
-description=[h1]Dirt Town: Набор скинов персонажей — 20 детальных 3D-образов[/h1]
+description=[h1]Dirt Town: Набор скинов персонажей — 20 3D-образов (v1.0.1)[/h1]
 description=
 description=[img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/baec6e08084ca067fe44e9e6da0fde03a704ab43/docs/preview_grid.png[/img]
 description=
-description=[b]Character Skins Pack[/b] добавляет [b]20 уникальных 3D-скинов рабочих, операторов, спасателей и экспедиционников[/b] в реалистичном стиле Dirt Town, плюс встроенный [b]Гардероб по F8 (RU / EN)[/b]!
+description=[b]Character Skins Pack[/b] добавляет [b]20 уникальных 3D-скинов[/b] в стиле Dirt Town и [b]Гардероб F8 (RU / EN)[/b]!
 description=
-description=[h2]ОБЯЗАТЕЛЬНО: тестовый билд «Staging 4» (staging4)[/h2]
-description=[b]Требуется последняя ветка «staging4» в Steam:[/b] ПКМ по [b]Dirt Town[/b] -> [b]Свойства...[/b] -> [b]Версии и бета-версии[/b] -> выберите [b]staging4[/b] (код доступа не нужен).
-description=
-description=[h2]Все 20 3D-скинов (4 категории)[/h2]
+description=[h2]Что нового в v1.0.1[/h2]
 description=[list]
-description=[*][b]Стройка (5):[/b] Строитель-монтажник (белая каска с фонарём, сигнальный жилет, пояс с инструментом), Дорожный рабочий (жилет 3-го класса, очки), Главный инженер (синяя каска с щитком и тубусом), Специалист по бетону (респиратор, фартук, наколенники), Мастер-плотник (кепка с карандашом, кожаный пояс).
-description=[*][b]Тяжёлая техника (6):[/b] Оператор экскаватора (оранжевая каска с наушниками, ключи), Водитель самосвала (кепка, гарнитура, стёганый жилет), Шахтёр-проходчик (каска, респиратор, аккумуляторный пояс), Крановщик-высотник (альпинистская каска, страховочная обвязка), Механик тяжёлой техники (комбинезон со следами масла и ключи), Буровик (широкополая каска и прорезиненный фартук).
-description=[*][b]Специалисты (5):[/b] Сварщик-металлург (маска сварщика, кожаный фартук), Пожарный-спасатель (жёлтый шлем, красная разгрузка), Подрывник карьера (шлем с янтарным визором, нагрудник), Электрик подстанции (диэлектрическая каска со щитком, пояс монтера), Полевой фельдшер (шлем с крестом, жилет и аптечка).
-description=[*][b]Экспедиция (4):[/b] Лесоруб-вальщик (каска с сеткой, защита ног), Геодезист-топограф (панама, жилет и тубус), Арктический водитель (шапка-ушанка с очками, полярный рюкзак), Экспедиционник (шапка, авиаторы, альпийский рюкзак и спальник).
-description=[/list]
-description=Каждый образ включает собственный 3D-головной убор, отдельную летнюю и зимнюю 3D-экипировку (60 мешей [code].skin[/code]) и оригинальные текстуры спецодежды [code]1024x1024[/code] (160 PNG) — полностью процедурный Blender + Python без нейросетей и без файлов игры. Все 4 ванильных скина сохранены.
-description=
-description=[h2]Гардероб в игре (F8)[/h2]
-description=[list]
-description=[*]Нажмите [b]F8[/b] в игре (клавишу можно сменить на [code]F7..F10[/code]), выберите категорию и переключите скин на лету.
-description=[*]Выбор сохраняется в [code]character_skins_config.toml[/code] и не сбрасывается при обновлениях.
-description=[*]Полностью совместим с [b]Mod Economy[/b] ([code]VERSION.dll[/code]) и [b]Dirt Town Radio[/b] ([code]WINMM.dll[/code]).
+description=[*][b]Фикс запуска (Windows 10/11):[/b] динамический [code]dxgi.dll[/code] без тяжёлой работы в [code]DllMain[/code].
+description=[*][b]Фикс Гардероба F8:[/b] починен курсор мыши в игре и добавлено управление с клавиатуры ([code]Up[/code]/[code]Down[/code]/[code]PgUp[/code]/[code]PgDn[/code]/[code]Left[/code]/[code]Right[/code]/[code]R[/code]/[code]Esc[/code]).
+description=[*][b]Стоял v1.0.0?[/b] Обновитесь через [code]DirtTownModInstaller.bat[/code] (пункт [code][3] Diagnose & Repair[/code] чинит запуск).
 description=[/list]
 description=
-description=[h2]Установка[/h2]
+description=[h2]ОБЯЗАТЕЛЬНО: ветка staging4[/h2]
+description=ПКМ по [b]Dirt Town[/b] -> [b]Свойства[/b] -> [b]Версии и бета-версии[/b] -> [b]staging4[/b] (код не нужен).
+description=
+description=[h2]20 3D-скинов (4 категории)[/h2]
+description=[list]
+description=[*][b]Стройка (5):[/b] Строитель-монтажник (белая каска, фонарь, жилет, пояс), Дорожный рабочий (жилет 3 кл., очки), Главный инженер (синяя каска, щиток, тубус), Бетонщик (респиратор, фартук, наколенники), Плотник (кепка с карандашом, кожаный пояс).
+description=[*][b]Тяжёлая техника (6):[/b] Оператор экскаватора (оранжевая каска, наушники, ключи), Водитель самосвала (кепка, гарнитура, жилет), Шахтёр (каска, респиратор, акб-пояс), Крановщик-высотник (альпинистская каска, обвязка), Механик (комбинезон, ключи), Буровик (широкополая каска, фартук).
+description=[*][b]Специалисты (5):[/b] Сварщик (маска, кожаный фартук), Пожарный-спасатель (жёлтый шлем, красная разгрузка), Подрывник (шлем с визором, нагрудник), Электрик (диэлектрическая каска, щиток), Фельдшер (шлем с крестом, жилет, аптечка).
+description=[*][b]Экспедиция (4):[/b] Лесоруб (каска с сеткой, защита ног), Геодезист (панама, жилет, тубус), Арктический водитель (ушанка, очки, рюкзак), Экспедиционник (шапка, авиаторы, рюкзак, спальник).
+description=[/list]
+description=60 мешей [code].skin[/code] (лето/зима + головные уборы) и 160 текстур [code]1024x1024[/code] PNG — процедурный Blender + Python без нейросетей и файлов игры. 4 ванильных скина сохранены.
+description=
+description=[h2]Гардероб (F8)[/h2]
+description=[list]
+description=[*]Клавиша [b]F8[/b] ([code]F7..F10[/code]): категории, смена скина на лету, язык RU/EN.
+description=[*]Управление мышью (курсор исправлен) или с клавиатуры. Выбор пишется в [code]character_skins_config.toml[/code].
+description=[*]Совместим с [b]Mod Economy[/b] ([code]VERSION.dll[/code]) и [b]Dirt Town Radio[/b] ([code]WINMM.dll[/code]).
+description=[/list]
+description=
+description=[h2]Установка (гайд)[/h2]
+description=По правилам Steam Workshop Dirt Town файлы [code].dll[/code] и установщики не выкладываются в Мастерскую — эта страница служит гайдом, файлы качаются с GitHub (с SLSA Build Provenance):
 description=[olist]
-description=[*][b]Проще всего (в 1 клик):[/b] установите через [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862873015]Dirt Town Mod Installer[/url] — с проверкой SHA-256 и авто-бэкапом сейвов!
-description=[*][b]Вручную (из Steam Workshop):[/b] нажмите [b]«Подписаться»[/b], откройте [code]...\Steam\steamapps\workshop\content\5275590\3862873969\[/code] и скопируйте [b]dxgi.dll[/b] и папку [b]character_skins[/b] рядом с [code]dirttown.exe[/code].
-description=[*][b]Альтернатива (GitHub Releases):[/b] скачайте [code]DirtTownCharacterSkins-v1.0.0-win64.zip[/code] (уберите точку в начале): [code].github.com/druidqwerty/DirtTownCharacterSkins/releases/latest[/code]
+description=[*][b]Способ 1 (1 клик, рекомендуется):[/b] текстовый [code]DirtTownModInstaller.bat[/code] — [code]github.com/druidqwerty/DirtTownModInstaller/releases/latest[/code]. Ставит/обновляет до [b]v1.0.1[/b], проверяет [code]staging4[/code], бэкапит сейвы; [code][3] Diagnose & Repair[/code] чинит старый [code]dxgi.dll[/code].
+description=[*][b]Способ 2 (вручную):[/b] скачайте [code]DirtTownCharacterSkins-v1.0.1-win64.zip[/code] — [code]github.com/druidqwerty/DirtTownCharacterSkins/releases/latest[/code] и распакуйте [b]dxgi.dll[/b] + [b]character_skins/[/b] рядом с [code]dirttown.exe[/code].
 description=[/olist]
 description=
 description=[h2]Безопасность и кооп[/h2]
 description=[list]
-description=[*][b]Без правки data.pack и безопасно для сейвов:[/b] можно заходить к ванильным хостам; чтобы друзья тоже видели кастомные 3D-скины, мод нужен и у них. Для удаления просто уберите [code]dxgi.dll[/code] и папку [code]character_skins/[/code].
-description=[*][b]Открытый код (GitHub Actions CI):[/b] [code]dxgi.dll[/code] импортирует строго [code]KERNEL32.dll[/code] и прозрачно пробрасывает 20 экспортов [code]dxgi[/code] в [code]System32\dxgi.dll[/code] ([code]src/dxgi_proxy.cpp[/code]). Неподписанные прокси-DLL могут вызывать общие эвристики антивирусов — все релизы собираются в GitHub Actions с SLSA Build Provenance и [code]SHA256SUMS.txt[/code].
-description=[*][b]SHA-256 (v1.0.0 CI dxgi.dll):[/b] [code]07D34CF72FA5A52AD5E8C12BB3A50BA9367DB1F1A883E0D106EA6DD53FC4226D[/code]
-description=[*][b]SHA-256 (v1.0.0 CI ZIP):[/b] [code]B390BF19D5CA0A4936206E9E4D6C0C6E001E185C7A6B946123AB2A59EAB6435E[/code]
-description=[*][b]Исходники (уберите точку в начале):[/b] [code].github.com/druidqwerty/DirtTownCharacterSkins[/code]
+description=[*]Не трогает [code]data.pack[/code] и сейвы. Совместим с ванильными хостами (друзьям мод нужен, чтобы видеть скины). Удаление: убрать [code]dxgi.dll[/code] и [code]character_skins/[/code].
+description=[*]Открытый код: [code]dxgi.dll[/code] импортирует только [code]KERNEL32.dll[/code] и пробрасывает 20 экспортов в [code]System32\dxgi.dll[/code]. Сборка GitHub Actions + SLSA Build Provenance.
+description=[*][b]SHA-256 (v1.0.1 dxgi.dll, 292,864 B):[/b] [code]0B604B4B511F536F344B005FA20BA4B26F6B6BF4AED978C3B38ABF1A5E95F0FC[/code]
+description=[*][b]SHA-256 (v1.0.1 ZIP, 64,747,521 B):[/b] [code]D6D306582E17F88BD37B1079ED25DC928280AD08184B8890A9365D55ED294782[/code]
+description=[*][b]Исходники:[/b] [code]github.com/druidqwerty/DirtTownCharacterSkins[/code]
 description=[/list]
 description=
 description=[h2]Мои моды для Dirt Town[/h2]
 description=[list]
-description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862873015]Установщик модов Dirt Town[/url] — установка и обновление всех моих модов в 1 клик
-description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862247526]Dirt Town: Mod Economy[/url] — экономика для модовой техники, продажа, тест-драйв и кооп
-description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862616563]Dirt Town Radio[/url] — синхронизированное радио Яндекс Музыки в кабине
-description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862313240]Mercedes-Benz G 350 d | Пак Station Wagon 4.5[/url] — 5 детальных версий W464 G 350 d
+description=[*][b]Dirt Town Mod Installer[/b] (текстовый [code].bat[/code]): [code]github.com/druidqwerty/DirtTownModInstaller/releases/latest[/code]
+description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862247526]Dirt Town: Mod Economy[/url] — экономика, продажа, тест-драйв и кооп
+description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862616563]Dirt Town Radio[/url] — радио Яндекс Музыки в кабине
+description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862313240]Mercedes-Benz G 350 d | Пак Station Wagon 4.5[/url] — 5 версий W464 G 350 d
 description=[/list]
 description=
 description=© 2026 druidqwerty. Лицензия MIT.

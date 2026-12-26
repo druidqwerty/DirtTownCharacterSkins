@@ -1,13 +1,20 @@
-title=Dirt Town: Character Skins Pack (20 3D Crew Outfits + F8 Wardrobe) [Manual / Installer]
+title=Dirt Town: Character Skins Pack (20 3D Crew Outfits + F8 Wardrobe) [Guide • GitHub]
 visibility=public
 description=[url=https://boosty.to/lrgpp][img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/baec6e08084ca067fe44e9e6da0fde03a704ab43/docs/banner.png[/img][/url]
 description=Free and open source. The code is written by an AI; the direction, the testing and the time are mine. If the mod made your game better: [url=https://boosty.to/lrgpp]support on Boosty[/url].
 description=
-description=[h1]Dirt Town: Character Skins Pack — 20 Procedural 3D Crew Outfits[/h1]
+description=[h1]Dirt Town: Character Skins Pack — 20 Procedural 3D Crew Outfits (v1.0.1)[/h1]
 description=
 description=[img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/baec6e08084ca067fe44e9e6da0fde03a704ab43/docs/preview_grid.png[/img]
 description=
-description=Give your operator a real industrial look! [b]Character Skins Pack[/b] adds [b]20 distinct 3D outfits[/b] built specifically for Dirt Town's heavy-machinery, quarry, construction, rescue, and expedition vibe — plus an in-game [b]F8 Wardrobe (EN / RU)[/b].
+description=Give your operator a real industrial look! [b]Character Skins Pack[/b] adds [b]20 distinct 3D outfits[/b] built for Dirt Town's heavy-machinery, quarry, construction, rescue, and expedition vibe — plus an in-game [b]F8 Wardrobe (EN / RU)[/b].
+description=
+description=[h2]What's New in v1.0.1 (Important Fix)[/h2]
+description=[list]
+description=[*][b]Windows 10 & 11 startup fix:[/b] dynamic [code]dxgi.dll[/code] initialization moved outside [code]DllMain[/code] so the game launches reliably.
+description=[*][b]F8 Wardrobe cursor & controls fix:[/b] fixed the mouse cursor during gameplay and added full keyboard navigation ([code]Up[/code]/[code]Down[/code]/[code]PgUp[/code]/[code]PgDn[/code]/[code]Left[/code]/[code]Right[/code]/[code]R[/code]/[code]Esc[/code]).
+description=[*][b]Upgrading from v1.0.0?[/b] Run [code]DirtTownModInstaller.bat[/code] (or option [code][3] Diagnose & Repair[/code]) to replace the old [code]dxgi.dll v1.0.0[/code].
+description=[/list]
 description=
 description=[h2]REQUIRED: "Staging 4" Test Build (staging4)[/h2]
 description=[b]Requires the latest "staging4" test branch in Steam:[/b] right-click [b]Dirt Town[/b] -> [b]Properties...[/b] -> [b]Game Versions & Betas[/b] -> select [b]staging4[/b] (no access code required).
@@ -24,29 +31,30 @@ description=
 description=[h2]In-Game Wardrobe (F8)[/h2]
 description=[list]
 description=[*]Press [b]F8[/b] in-game (configurable [code]F7..F10[/code]) to open the Wardrobe, filter by category, switch skins live, and toggle EN/RU language.
+description=[*]Navigate with the fixed mouse cursor or keyboard ([code]Up[/code]/[code]Down[/code]/[code]PgUp[/code]/[code]PgDn[/code]/[code]Left[/code]/[code]Right[/code]/[code]R[/code]/[code]Esc[/code]).
 description=[*]Your choice is saved atomically in [code]character_skins_config.toml[/code] and survives updates.
-description=[*]Fully compatible with [b]Mod Economy[/b] ([code]VERSION.dll[/code]) and [b]Dirt Town Radio[/b] ([code]WINMM.dll[/code]).
+description=[*]Compatible with [b]Mod Economy[/b] ([code]VERSION.dll[/code]) and [b]Dirt Town Radio[/b] ([code]WINMM.dll[/code]).
 description=[/list]
 description=
-description=[h2]How to Install[/h2]
+description=[h2]How to Install (Guide-Only Workshop Page)[/h2]
+description=Per Dirt Town Steam Workshop rules, [code].dll[/code] files and installers are NOT hosted on the Workshop. This page is a guide — all releases are downloaded directly from GitHub with SLSA Build Provenance:
 description=[olist]
-description=[*][b]Easiest (1-click):[/b] Subscribe to [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862873015]Dirt Town Mod Installer[/url] and install/update with automatic SHA-256 verification and save backups!
-description=[*][b]Manual (from Steam Workshop folder):[/b] Click [b]Subscribe[/b] here, open [code]...\Steam\steamapps\workshop\content\5275590\3862873969\[/code], and copy [b]dxgi.dll[/b] and the [b]character_skins[/b] folder next to [code]dirttown.exe[/code].
-description=[*][b]Alternative (GitHub Releases):[/b] Download [code]DirtTownCharacterSkins-v1.0.0-win64.zip[/code] (remove the leading dot): [code].github.com/druidqwerty/DirtTownCharacterSkins/releases/latest[/code]
+description=[*][b]Option 1 (1-click, recommended):[/b] Download the plain-text [code]DirtTownModInstaller.bat[/code] from [code]github.com/druidqwerty/DirtTownModInstaller/releases/latest[/code] and run it. It installs/updates to [b]v1.0.1[/b], checks [code]staging4[/code], backs up saves, and verifies SHA-256. Option [code][3] Diagnose & Repair[/code] fixes an older [code]dxgi.dll v1.0.0[/code].
+description=[*][b]Option 2 (Manual):[/b] Download [code]DirtTownCharacterSkins-v1.0.1-win64.zip[/code] from [code]github.com/druidqwerty/DirtTownCharacterSkins/releases/latest[/code] and unpack [b]dxgi.dll[/b] and the [b]character_skins/[/b] folder next to [code]dirttown.exe[/code].
 description=[/olist]
 description=
 description=[h2]Safety, Co-op & Security[/h2]
 description=[list]
 description=[*][b]Save-Guard & Co-op safe:[/b] Never modifies [code]data.pack[/code] or save files — you can still join vanilla co-op hosts. Friends need this mod too to see custom 3D skins on other players. Delete [code]dxgi.dll[/code] and [code]character_skins/[/code] anytime to uninstall cleanly.
-description=[*][b]Open Source & Transparent Proxy:[/b] [code]dxgi.dll[/code] imports strictly [code]KERNEL32.dll[/code] only and forwards all 20 standard [code]dxgi[/code] exports to [code]System32\dxgi.dll[/code] (source in [code]src/dxgi_proxy.cpp[/code]). Unsigned proxy DLLs can occasionally trigger generic AV heuristics — every release is publicly built on GitHub Actions with SLSA Build Provenance & [code]SHA256SUMS.txt[/code].
-description=[*][b]SHA-256 (v1.0.0 CI dxgi.dll):[/b] [code]07D34CF72FA5A52AD5E8C12BB3A50BA9367DB1F1A883E0D106EA6DD53FC4226D[/code]
-description=[*][b]SHA-256 (v1.0.0 CI ZIP):[/b] [code]B390BF19D5CA0A4936206E9E4D6C0C6E001E185C7A6B946123AB2A59EAB6435E[/code]
-description=[*][b]Source code & build scripts (remove the leading dot):[/b] [code].github.com/druidqwerty/DirtTownCharacterSkins[/code]
+description=[*][b]Open Source & Transparent Proxy:[/b] [code]dxgi.dll[/code] imports strictly [code]KERNEL32.dll[/code] only and forwards all 20 standard [code]dxgi[/code] exports to [code]System32\dxgi.dll[/code] ([code]src/dxgi_proxy.cpp[/code]). Every release is publicly built on GitHub Actions with SLSA Build Provenance & [code]SHA256SUMS.txt[/code].
+description=[*][b]SHA-256 (v1.0.1 CI dxgi.dll, 292,864 B):[/b] [code]0B604B4B511F536F344B005FA20BA4B26F6B6BF4AED978C3B38ABF1A5E95F0FC[/code]
+description=[*][b]SHA-256 (v1.0.1 CI ZIP, 64,747,521 B):[/b] [code]D6D306582E17F88BD37B1079ED25DC928280AD08184B8890A9365D55ED294782[/code]
+description=[*][b]Source code & build scripts:[/b] [code]github.com/druidqwerty/DirtTownCharacterSkins[/code]
 description=[/list]
 description=
 description=[h2]My Mods for Dirt Town[/h2]
 description=[list]
-description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862873015]Dirt Town Mod Installer[/url] — 1-click installer & manager for all my Dirt Town mods
+description=[*][b]Dirt Town Mod Installer[/b] (plain-text [code].bat[/code] manager on GitHub): [code]github.com/druidqwerty/DirtTownModInstaller/releases/latest[/code]
 description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862247526]Dirt Town: Mod Economy[/url] — Paid Forward Station shop for modded machinery, Sell, Test Drive & Co-op sync
 description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862616563]Dirt Town Radio[/url] — Synchronized in-cab Yandex Music radio for solo & co-op
 description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862313240]Mercedes-Benz G 350 d | Station Wagon 4.5 Pack[/url] — 5 detailed W464 G 350 d vehicles
