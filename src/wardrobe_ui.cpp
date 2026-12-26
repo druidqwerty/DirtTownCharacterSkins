@@ -220,10 +220,131 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
     const int totalOutfits = (std::max)(kVanillaOutfitCount, ctx.total_outfits);
 
     const float panelW = (std::min)(430.0f, dispSize.x - 32.0f);
-    const float panelH = (std::min)(548.0f, dispSize.y - 48.0f);
+    const float panelH = (std::min)(572.0f, dispSize.y - 48.0f);
     const PodVec2 initPos{ (std::max)(16.0f, dispSize.x - panelW - 24.0f), 64.0f };
     const PodVec2 pivot{ 0.0f, 0.0f };
     const PodVec2 winSize{ panelW, panelH };
+
+    // Collect ordered category list (6 standard buckets + any extra custom categories)
+    // so Left/Right keyboard navigation matches the visible filter chips 1:1.
+    struct CatTab {
+        CategoryBucket bucket;
+        std::string extra;
+    };
+    std::vector<CatTab> catTabs;
+    catTabs.reserve(8);
+    catTabs.push_back(CatTab{ CategoryBucket::All, {} });
+    catTabs.push_back(CatTab{ CategoryBucket::Construction, {} });
+    catTabs.push_back(CatTab{ CategoryBucket::Machinery, {} });
+    catTabs.push_back(CatTab{ CategoryBucket::Services, {} });
+    catTabs.push_back(CatTab{ CategoryBucket::Expedition, {} });
+    catTabs.push_back(CatTab{ CategoryBucket::Vanilla, {} });
+    std::vector<std::string> extraCats;
+    if (ctx.catalog) {
+        for (const SkinEntry& s : ctx.catalog->skins) {
+            if (ClassifyCategory(s.category) == CategoryBucket::Extra && !s.category.empty()) {
+                if (std::find(extraCats.begin(), extraCats.end(), s.category) == extraCats.end()) {
+                    extraCats.push_back(s.category);
+                    catTabs.push_back(CatTab{ CategoryBucket::Extra, s.category });
+                }
+            }
+        }
+    }
+
+    // Apply Left/Right keyboard category switch before building the filtered list
+    if ((ctx.nav.prev_cat || ctx.nav.next_cat) && !catTabs.empty()) {
+        size_t curTab = 0;
+        for (size_t i = 0; i < catTabs.size(); ++i) {
+            if (catTabs[i].bucket == g_ui.catBucket &&
+                (catTabs[i].bucket != CategoryBucket::Extra || catTabs[i].extra == g_ui.extraCategory)) {
+                curTab = i;
+                break;
+            }
+        }
+        if (ctx.nav.prev_cat) {
+            curTab = (curTab + catTabs.size() - 1) % catTabs.size();
+        } else if (ctx.nav.next_cat) {
+            curTab = (curTab + 1) % catTabs.size();
+        }
+        g_ui.catBucket = catTabs[curTab].bucket;
+        g_ui.extraCategory = catTabs[curTab].extra;
+    }
+
+    auto buildRows = [&]() {
+        std::vector<OutfitRow> rows;
+        rows.reserve(static_cast<size_t>(totalOutfits));
+        if (g_ui.catBucket == CategoryBucket::All || g_ui.catBucket == CategoryBucket::Vanilla) {
+            for (int v = 0; v < kVanillaOutfitCount; ++v) {
+                rows.push_back(OutfitRow{ v, true, nullptr });
+            }
+        }
+        if (ctx.catalog && ctx.avatar_injected && g_ui.catBucket != CategoryBucket::Vanilla) {
+            for (size_t i = 0; i < ctx.catalog->skins.size(); ++i) {
+                const SkinEntry& s = ctx.catalog->skins[i];
+                const CategoryBucket b = ClassifyCategory(s.category);
+                bool match = (g_ui.catBucket == CategoryBucket::All);
+                if (!match && g_ui.catBucket == CategoryBucket::Extra) {
+                    match = (b == CategoryBucket::Extra && s.category == g_ui.extraCategory);
+                } else if (!match) {
+                    match = (b == g_ui.catBucket);
+                }
+                if (match) {
+                    rows.push_back(OutfitRow{ kVanillaOutfitCount + static_cast<int>(i), false, &s });
+                }
+            }
+        }
+        return rows;
+    };
+
+    int displayActiveIdx = ctx.active_outfit_index;
+    std::vector<OutfitRow> rows = buildRows();
+
+    // Apply Up/Down/PageUp/PageDown/R keyboard outfit actions immediately
+    if (ctx.on_select_outfit) {
+        if (ctx.nav.prev_skin && !rows.empty()) {
+            size_t foundPos = rows.size();
+            for (size_t i = 0; i < rows.size(); ++i) {
+                if (rows[i].index == displayActiveIdx) {
+                    foundPos = i;
+                    break;
+                }
+            }
+            const size_t nextPos = (foundPos < rows.size())
+                ? ((foundPos + rows.size() - 1) % rows.size())
+                : (rows.size() - 1);
+            displayActiveIdx = rows[nextPos].index;
+            ctx.on_select_outfit(ctx.user, displayActiveIdx, true);
+        } else if (ctx.nav.next_skin && !rows.empty()) {
+            size_t foundPos = rows.size();
+            for (size_t i = 0; i < rows.size(); ++i) {
+                if (rows[i].index == displayActiveIdx) {
+                    foundPos = i;
+                    break;
+                }
+            }
+            const size_t nextPos = (foundPos < rows.size())
+                ? ((foundPos + 1) % rows.size())
+                : 0;
+            displayActiveIdx = rows[nextPos].index;
+            ctx.on_select_outfit(ctx.user, displayActiveIdx, true);
+        } else if (ctx.nav.random) {
+            if (rows.size() > 1) {
+                size_t pickPos = static_cast<size_t>(NextRand() % static_cast<uint32_t>(rows.size()));
+                if (rows[pickPos].index == displayActiveIdx) {
+                    pickPos = (pickPos + 1) % rows.size();
+                }
+                displayActiveIdx = rows[pickPos].index;
+                ctx.on_select_outfit(ctx.user, displayActiveIdx, true);
+            } else if (totalOutfits > 1) {
+                int pick = static_cast<int>(NextRand() % static_cast<uint32_t>(totalOutfits));
+                if (pick == displayActiveIdx) {
+                    pick = (pick + 1) % totalOutfits;
+                }
+                displayActiveIdx = pick;
+                ctx.on_select_outfit(ctx.user, displayActiveIdx, true);
+            }
+        }
+    }
 
     ui.set_next_window_pos(&initPos, kCondFirstUseEver, &pivot);
     ui.set_next_window_size(&winSize, kCondFirstUseEver);
@@ -249,14 +370,14 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
         }
 
         // Active skin readout
-        const std::string activeName = GetOutfitDisplayName(ctx.active_outfit_index, ctx.catalog, ru);
+        const std::string activeName = GetOutfitDisplayName(displayActiveIdx, ctx.catalog, ru);
         char activeBuf[256]{};
         if (ru) {
             _snprintf_s(activeBuf, sizeof(activeBuf), _TRUNCATE, "Активный [%d/%d]: %s",
-                        ctx.active_outfit_index + 1, totalOutfits, activeName.c_str());
+                        displayActiveIdx + 1, totalOutfits, activeName.c_str());
         } else {
             _snprintf_s(activeBuf, sizeof(activeBuf), _TRUNCATE, "Active [%d/%d]: %s",
-                        ctx.active_outfit_index + 1, totalOutfits, activeName.c_str());
+                        displayActiveIdx + 1, totalOutfits, activeName.c_str());
         }
         ui.text_colored(&kColCyan, "%s", activeBuf);
 
@@ -270,77 +391,55 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
         }
 
         // Category filter buttons (2 compact rows)
+        bool categoryClicked = false;
         if (ChipButton(ui, ru ? "Все##cat_all" : "All##cat_all", g_ui.catBucket == CategoryBucket::All)) {
             g_ui.catBucket = CategoryBucket::All;
+            categoryClicked = true;
         }
         ui.same_line(0.0f, 5.0f);
         if (ChipButton(ui, ru ? "Стройка##cat_con" : "Construction##cat_con", g_ui.catBucket == CategoryBucket::Construction)) {
             g_ui.catBucket = CategoryBucket::Construction;
+            categoryClicked = true;
         }
         ui.same_line(0.0f, 5.0f);
         if (ChipButton(ui, ru ? "Техника##cat_mch" : "Machinery##cat_mch", g_ui.catBucket == CategoryBucket::Machinery)) {
             g_ui.catBucket = CategoryBucket::Machinery;
+            categoryClicked = true;
         }
 
         if (ChipButton(ui, ru ? "Спецслужбы##cat_srv" : "Services##cat_srv", g_ui.catBucket == CategoryBucket::Services)) {
             g_ui.catBucket = CategoryBucket::Services;
+            categoryClicked = true;
         }
         ui.same_line(0.0f, 5.0f);
         if (ChipButton(ui, ru ? "Экспедиция##cat_exp" : "Expedition##cat_exp", g_ui.catBucket == CategoryBucket::Expedition)) {
             g_ui.catBucket = CategoryBucket::Expedition;
+            categoryClicked = true;
         }
         ui.same_line(0.0f, 5.0f);
         if (ChipButton(ui, ru ? "Ваниль##cat_van" : "Vanilla##cat_van", g_ui.catBucket == CategoryBucket::Vanilla)) {
             g_ui.catBucket = CategoryBucket::Vanilla;
+            categoryClicked = true;
         }
 
-        // Collect any extra custom categories not mapped to the 4 standard buckets
-        if (ctx.catalog) {
-            std::vector<std::string> extras;
-            for (const SkinEntry& s : ctx.catalog->skins) {
-                if (ClassifyCategory(s.category) == CategoryBucket::Extra && !s.category.empty()) {
-                    if (std::find(extras.begin(), extras.end(), s.category) == extras.end()) {
-                        extras.push_back(s.category);
-                    }
-                }
-            }
-            for (const std::string& extraCat : extras) {
-                ui.same_line(0.0f, 5.0f);
-                const std::string btnLbl = extraCat + "##cat_ex_" + extraCat;
-                const bool active = (g_ui.catBucket == CategoryBucket::Extra && g_ui.extraCategory == extraCat);
-                if (ChipButton(ui, btnLbl.c_str(), active)) {
-                    g_ui.catBucket = CategoryBucket::Extra;
-                    g_ui.extraCategory = extraCat;
-                }
+        // Extra custom categories not mapped to the 4 standard buckets
+        for (const std::string& extraCat : extraCats) {
+            ui.same_line(0.0f, 5.0f);
+            const std::string btnLbl = extraCat + "##cat_ex_" + extraCat;
+            const bool active = (g_ui.catBucket == CategoryBucket::Extra && g_ui.extraCategory == extraCat);
+            if (ChipButton(ui, btnLbl.c_str(), active)) {
+                g_ui.catBucket = CategoryBucket::Extra;
+                g_ui.extraCategory = extraCat;
+                categoryClicked = true;
             }
         }
 
-        // Build filtered list of outfits
-        std::vector<OutfitRow> rows;
-        rows.reserve(static_cast<size_t>(totalOutfits));
-        if (g_ui.catBucket == CategoryBucket::All || g_ui.catBucket == CategoryBucket::Vanilla) {
-            for (int v = 0; v < kVanillaOutfitCount; ++v) {
-                rows.push_back(OutfitRow{ v, true, nullptr });
-            }
-        }
-        if (ctx.catalog && ctx.avatar_injected && g_ui.catBucket != CategoryBucket::Vanilla) {
-            for (size_t i = 0; i < ctx.catalog->skins.size(); ++i) {
-                const SkinEntry& s = ctx.catalog->skins[i];
-                const CategoryBucket b = ClassifyCategory(s.category);
-                bool match = (g_ui.catBucket == CategoryBucket::All);
-                if (!match && g_ui.catBucket == CategoryBucket::Extra) {
-                    match = (b == CategoryBucket::Extra && s.category == g_ui.extraCategory);
-                } else if (!match) {
-                    match = (b == g_ui.catBucket);
-                }
-                if (match) {
-                    rows.push_back(OutfitRow{ kVanillaOutfitCount + static_cast<int>(i), false, &s });
-                }
-            }
+        if (categoryClicked) {
+            rows = buildRows();
         }
 
         // Scrollable outfit list
-        const float listH = (std::max)(180.0f, panelH - 228.0f);
+        const float listH = (std::max)(180.0f, panelH - 248.0f);
         const bool hasChild = (ui.begin_child != nullptr && ui.end_child != nullptr);
         bool listVisible = true;
         if (hasChild) {
@@ -354,7 +453,7 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
                 ui.text_colored(&kColMuted, "%s", ru ? "Нет скинов в этой категории" : "No skins in this category");
             }
             for (const OutfitRow& row : rows) {
-                const bool isSelected = (row.index == ctx.active_outfit_index);
+                const bool isSelected = (row.index == displayActiveIdx);
                 const std::string displayName = GetOutfitDisplayName(row.index, ctx.catalog, ru);
 
                 char idBuf[48]{};
@@ -416,7 +515,7 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
                          PackCol(46, 86, 128, 235), PackCol(60, 108, 158, 250), PackCol(34, 66, 100, 255),
                          qBtnW, 26.0f)) {
             if (ctx.on_select_outfit && totalOutfits > 0) {
-                const int nextIdx = (ctx.active_outfit_index - 1 + totalOutfits) % totalOutfits;
+                const int nextIdx = (displayActiveIdx - 1 + totalOutfits) % totalOutfits;
                 ctx.on_select_outfit(ctx.user, nextIdx, true);
             }
         }
@@ -425,7 +524,7 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
                          PackCol(46, 86, 128, 235), PackCol(60, 108, 158, 250), PackCol(34, 66, 100, 255),
                          qBtnW, 26.0f)) {
             if (ctx.on_select_outfit && totalOutfits > 0) {
-                const int nextIdx = (ctx.active_outfit_index + 1) % totalOutfits;
+                const int nextIdx = (displayActiveIdx + 1) % totalOutfits;
                 ctx.on_select_outfit(ctx.user, nextIdx, true);
             }
         }
@@ -435,7 +534,7 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
                          qBtnW, 26.0f)) {
             if (ctx.on_select_outfit && totalOutfits > 1) {
                 int pick = static_cast<int>(NextRand() % static_cast<uint32_t>(totalOutfits));
-                if (pick == ctx.active_outfit_index) {
+                if (pick == displayActiveIdx) {
                     pick = (pick + 1) % totalOutfits;
                 }
                 ctx.on_select_outfit(ctx.user, pick, true);
@@ -485,12 +584,18 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
             if (ChipButton(ui, "F10##dtcs_k10", curKey == "F10")) setKey("F10");
         }
 
-        // Bottom hint line
+        // Footer hints: keyboard navigation + 3rd-person view
+        ui.text_colored(
+            &kColMuted,
+            "%s",
+            ru ? "Up/Dn: скин | Left/Right: фильтр | R: случ. | Esc: закрыть"
+               : "Up/Down: skin | Left/Right: filter | R: random | Esc: close"
+        );
         ui.text_colored(
             &kColGreen,
             "%s",
-            ru ? "Нажмите C/V для вида от 3-го лица"
-               : "Press C/V for 3rd-person view"
+            ru ? "Нажмите C/V (вне Гардероба) для вида от 3-го лица"
+               : "Press C/V (outside Wardrobe) for 3rd-person view"
         );
     }
     ui.end();

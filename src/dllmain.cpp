@@ -10,13 +10,11 @@
 #include <Windows.h>
 
 #include <atomic>
-#include <cstdint>
 #include <cwchar>
-#include <string>
 
 namespace {
 
-bool g_started = false;
+std::atomic<bool> g_attached{false};
 std::atomic<bool> g_stopping{false};
 
 bool IsTargetGameProcess() {
@@ -39,35 +37,16 @@ bool IsTargetGameProcess() {
     return _wcsicmp(base, L"dirttown.exe") == 0;
 }
 
-std::wstring GetModuleDirectory(HMODULE hModule) {
-    std::wstring path(512, L'\0');
-    for (;;) {
-        const DWORD written = GetModuleFileNameW(hModule, path.data(), static_cast<DWORD>(path.size()));
-        if (written == 0) {
-            return {};
-        }
-        if (written < path.size()) {
-            path.resize(static_cast<size_t>(written));
-            break;
-        }
-        if (path.size() >= 32768) {
-            return {};
-        }
-        path.resize(path.size() * 2);
-    }
-
-    const size_t sep = path.find_last_of(L"\\/");
-    if (sep == std::wstring::npos) {
-        return {};
-    }
-    return path.substr(0, sep);
-}
-
-DWORD WINAPI UiWorkerProc(LPVOID /*param*/) {
+DWORD WINAPI WorkerProc(LPVOID /*param*/) {
     if (g_stopping.load(std::memory_order_acquire)) {
         return 0;
     }
-    dtcs::hooks::InstallUiAsync();
+
+    // Phase 1 (outside DllMain / Loader Lock): serialized via InitOnceExecuteOnce with CreateDXGIFactory*.
+    if (dtcs::hooks::EnsureCoreInstalledOnce()) {
+        // Phase 2 (worker thread): cooperatively chain hud_overlay + ImGui wardrobe after VERSION.dll.
+        dtcs::hooks::InstallUiAsync();
+    }
     return 0;
 }
 
@@ -78,6 +57,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ulReason, LPVOID lpReserved) {
     case DLL_PROCESS_ATTACH:
         DisableThreadLibraryCalls(hModule);
         if (IsTargetGameProcess()) {
+            // Strictly minimal DllMain: ZERO MinHook, ZERO file I/O, ZERO AOB scanning under Loader Lock.
             HMODULE pinnedMod = nullptr;
             (void)GetModuleHandleExW(
                 GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
@@ -87,32 +67,22 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ulReason, LPVOID lpReserved) {
             (void)pinnedMod;
 
             g_stopping.store(false, std::memory_order_release);
-            const std::wstring dllDir = GetModuleDirectory(hModule);
-            if (!dllDir.empty()) {
-                dtcs::log::Init(dllDir + L"\\dirttown_character_skins.log");
-                const uintptr_t moduleBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
-                // Phase 1 synchronous: hook read_asset + asset_exists before dirttown.exe main() reads avatar.toml.
-                const bool coreOk = dtcs::hooks::InstallCoreSync(moduleBase, dllDir);
-                g_started = true;
+            dtcs::hooks::NotifyProcessAttach(hModule);
+            g_attached.store(true, std::memory_order_release);
 
-                // Phase 2 async: install hud_overlay + ImGui wardrobe cooperatively after VERSION.dll.
-                if (coreOk) {
-                    HANDLE hThread = CreateThread(nullptr, 0, UiWorkerProc, nullptr, 0, nullptr);
-                    if (hThread) {
-                        CloseHandle(hThread);
-                    }
-                }
+            HANDLE hThread = CreateThread(nullptr, 0, WorkerProc, nullptr, 0, nullptr);
+            if (hThread) {
+                CloseHandle(hThread);
             }
         }
         break;
 
     case DLL_PROCESS_DETACH:
         g_stopping.store(true, std::memory_order_release);
-        if (g_started) {
+        if (g_attached.exchange(false, std::memory_order_acq_rel)) {
             const bool processTerminating = (lpReserved != nullptr);
             dtcs::hooks::Shutdown(processTerminating);
             dtcs::log::Shutdown(processTerminating);
-            g_started = false;
         }
         break;
 

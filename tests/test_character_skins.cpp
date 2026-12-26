@@ -764,33 +764,77 @@ bool Test5_AobVerificationAndE9Compat(const std::wstring& exePath) {
         EXPECT_TRUE(outOk.ui_targets_resolved, "mapped ui_targets_resolved");
     }
 
-    std::printf("PASS: Test 5 (AOB 26/26 verified on dirttown.exe + hud_overlay 0xE9 VERSION.dll compat + degradation + uniqueness)\n");
+    // 5h. Verify cursor-release & ImGuiIO offsets against live dirttown.exe (.text)
+    {
+        auto checkBytesAtRva = [&](uint64_t rva, const std::vector<uint8_t>& expected, const char* label) -> bool {
+            const uint64_t textRva = static_cast<uint64_t>(textSec->VirtualAddress);
+            if (rva < textRva || (rva - textRva) + expected.size() > textSize) {
+                std::fprintf(stderr, "FAIL: %s RVA 0x%llx out of .text bounds\n",
+                             label, static_cast<unsigned long long>(rva));
+                ++g_failures;
+                return false;
+            }
+            const size_t off = rawOff + static_cast<size_t>(rva - textRva);
+            if (std::memcmp(exeBytes.data() + off, expected.data(), expected.size()) != 0) {
+                std::fprintf(stderr, "FAIL: %s byte mismatch at RVA 0x%llx\n",
+                             label, static_cast<unsigned long long>(rva));
+                ++g_failures;
+                return false;
+            }
+            return true;
+        };
+
+        // set_mouse_locked(win, locked) @ RVA 0x00989be0 (calls SDL_SetWindowRelativeMouseMode + toggles ImGuiConfigFlags_NoMouse)
+        if (!checkBytesAtRva(0x00989be0ULL, { 0x53, 0x48, 0x83, 0xEC, 0x20, 0x0F, 0xB6, 0xD2, 0x89, 0xD3 },
+                             "set_mouse_locked")) {
+            return false;
+        }
+        // main() LMB gate: cmp byte ptr [rax + 0xC8], 0 (io->WantCaptureMouse) @ RVA 0x00956878
+        if (!checkBytesAtRva(0x00956878ULL, { 0x80, 0xB8, 0xC8, 0x00, 0x00, 0x00, 0x00 },
+                             "main() io->WantCaptureMouse (+0xC8)")) {
+            return false;
+        }
+        // main() mouse-lock gate: cmp byte ptr [rax + 0xCA], 0 (io->WantTextInput) @ RVA 0x00957afa
+        if (!checkBytesAtRva(0x00957afaULL, { 0x80, 0xB8, 0xCA, 0x00, 0x00, 0x00, 0x00 },
+                             "main() io->WantTextInput (+0xCA)")) {
+            return false;
+        }
+        // ImGui_ImplSDL3_NewFrame: cmp byte ptr [rsi + 0x71], 0 (io->MouseDrawCursor) @ RVA 0x018b3ce6
+        if (!checkBytesAtRva(0x018b3ce6ULL, { 0x80, 0x7E, 0x71, 0x00 },
+                             "ImGui_ImplSDL3_NewFrame io->MouseDrawCursor (+0x71)")) {
+            return false;
+        }
+    }
+
+    std::printf("PASS: Test 5 (AOB 26/26 + cursor/ImGuiIO offsets verified on dirttown.exe + dual 0xE9 compat + degradation + uniqueness)\n");
     return true;
 }
 
-// Test 6: PE verification of built dxgi.dll (strictly KERNEL32.dll-only + all 20 @1..@20 forwarders)
+// Test 6: PE & LIVE trampoline verification of built dxgi.dll
+// (strictly KERNEL32.dll-only, 20 dynamic named exports, ZERO hardcoded C:\Windows\System32\dxgi forwarders,
+//  and live LoadLibraryW + CreateDXGIFactory1 / CreateDXGIFactory2 execution through MASM trampolines!)
 bool Test6_DxgiDllPeVerification(const std::wstring& dllPath) {
     static constexpr const char* kExpectedExports[20] = {
-        "ApplyCompatResolutionQuirking",      // @1
-        "CompatString",                       // @2
-        "CompatValue",                        // @3
-        "DXGIDumpJournal",                    // @4
-        "PIXBeginCapture",                    // @5
-        "PIXEndCapture",                      // @6
-        "PIXGetCaptureState",                 // @7
-        "SetAppCompatStringPointer",          // @8
-        "UpdateHMDEmulationStatus",           // @9
-        "CreateDXGIFactory",                  // @10
-        "CreateDXGIFactory1",                 // @11
-        "CreateDXGIFactory2",                 // @12
-        "DXGID3D10CreateDevice",              // @13
-        "DXGID3D10CreateLayeredDevice",       // @14
-        "DXGID3D10GetLayeredDeviceSize",      // @15
-        "DXGID3D10RegisterLayers",            // @16
-        "DXGIDeclareAdapterRemovalSupport",   // @17
-        "DXGIDisableVBlankVirtualization",    // @18
-        "DXGIGetDebugInterface1",             // @19
-        "DXGIReportAdapterConfiguration"      // @20
+        "ApplyCompatResolutionQuirking",
+        "CompatString",
+        "CompatValue",
+        "DXGIDumpJournal",
+        "PIXBeginCapture",
+        "PIXEndCapture",
+        "PIXGetCaptureState",
+        "SetAppCompatStringPointer",
+        "UpdateHMDEmulationStatus",
+        "CreateDXGIFactory",
+        "CreateDXGIFactory1",
+        "CreateDXGIFactory2",
+        "DXGID3D10CreateDevice",
+        "DXGID3D10CreateLayeredDevice",
+        "DXGID3D10GetLayeredDeviceSize",
+        "DXGID3D10RegisterLayers",
+        "DXGIDeclareAdapterRemovalSupport",
+        "DXGIDisableVBlankVirtualization",
+        "DXGIGetDebugInterface1",
+        "DXGIReportAdapterConfiguration"
     };
 
     std::vector<uint8_t> img;
@@ -840,7 +884,23 @@ bool Test6_DxgiDllPeVerification(const std::wstring& dllPath) {
     const IMAGE_DATA_DIRECTORY& delayDir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT];
     EXPECT_EQ_U64(delayDir.Size, 0ULL, "delay-load import directory must be empty");
 
-    // 2. Verify all 20 forwarder exports @1..@20 -> C:\Windows\System32\dxgi.<name>
+    // 2. Verify NO hardcoded C:\Windows\System32\dxgi forwarder strings exist anywhere in dxgi.dll
+    {
+        std::string lowerImg(img.size(), '\0');
+        for (size_t i = 0; i < img.size(); ++i) {
+            unsigned char c = img[i];
+            if (c >= 'A' && c <= 'Z') {
+                c = static_cast<unsigned char>(c - 'A' + 'a');
+            }
+            lowerImg[i] = static_cast<char>(c);
+        }
+        EXPECT_TRUE(lowerImg.find("c:\\windows\\system32\\dxgi") == std::string::npos,
+                    "dxgi.dll must NOT contain hardcoded C:\\Windows\\System32\\dxgi forwarder strings");
+        EXPECT_TRUE(lowerImg.find("system32\\dxgi.") == std::string::npos,
+                    "dxgi.dll must NOT contain static System32\\dxgi.* forwarders");
+    }
+
+    // 3. Verify all 20 named exports exist as executable runtime trampolines (NOT PE forwarders!)
     const IMAGE_DATA_DIRECTORY& expDir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
     EXPECT_TRUE(expDir.VirtualAddress != 0 && expDir.Size >= sizeof(IMAGE_EXPORT_DIRECTORY),
                 "missing export directory");
@@ -851,7 +911,6 @@ bool Test6_DxgiDllPeVerification(const std::wstring& dllPath) {
     EXPECT_TRUE(RvaToFileOffset(nt, sections, expDir.VirtualAddress, img.size(), expOff), "export dir RVA");
     IMAGE_EXPORT_DIRECTORY ed{};
     std::memcpy(&ed, img.data() + expOff, sizeof(ed));
-    EXPECT_EQ_U64(ed.Base, 1ULL, "export ordinal base == 1");
     EXPECT_EQ_U64(ed.NumberOfFunctions, 20ULL, "export NumberOfFunctions == 20");
     EXPECT_EQ_U64(ed.NumberOfNames, 20ULL, "export NumberOfNames == 20");
 
@@ -870,34 +929,46 @@ bool Test6_DxgiDllPeVerification(const std::wstring& dllPath) {
 
         DWORD funcRva = 0;
         std::memcpy(&funcRva, img.data() + funcsOff + static_cast<size_t>(ordIdx) * sizeof(DWORD), sizeof(DWORD));
-        EXPECT_TRUE(static_cast<uint64_t>(funcRva) >= expDirStart && static_cast<uint64_t>(funcRva) < expDirEnd,
-                    "export must be a PE forwarder");
+        EXPECT_TRUE(static_cast<uint64_t>(funcRva) < expDirStart || static_cast<uint64_t>(funcRva) >= expDirEnd,
+                    "export must be a dynamic MASM trampoline, NOT a static PE forwarder");
+
+        // Confirm funcRva points inside an executable section (.text)
+        bool inExecSection = false;
+        for (WORD s = 0; s < nt->FileHeader.NumberOfSections; ++s) {
+            const uint64_t sStart = static_cast<uint64_t>(sections[s].VirtualAddress);
+            const uint64_t sSpan = static_cast<uint64_t>((std::max)(sections[s].Misc.VirtualSize, sections[s].SizeOfRawData));
+            if (static_cast<uint64_t>(funcRva) >= sStart && static_cast<uint64_t>(funcRva) < sStart + sSpan) {
+                inExecSection = (sections[s].Characteristics & IMAGE_SCN_MEM_EXECUTE) != 0;
+                break;
+            }
+        }
+        EXPECT_TRUE(inExecSection, "export RVA must reside in an executable code section");
 
         std::string expName;
-        std::string forwardTarget;
         EXPECT_TRUE(ReadCStringAtRva(img, nt, sections, nameRva, expName), "read export name");
-        EXPECT_TRUE(ReadCStringAtRva(img, nt, sections, funcRva, forwardTarget), "read forwarder string");
 
-        const DWORD actualOrd = ed.Base + static_cast<DWORD>(ordIdx);
-        EXPECT_TRUE(actualOrd >= 1 && actualOrd <= 20, "ordinal 1..20");
-        const size_t expectedIdx = static_cast<size_t>(actualOrd - 1);
-        EXPECT_TRUE(expName == kExpectedExports[expectedIdx], "export name/ordinal mismatch");
-
-        const std::string expectedForward = std::string("C:\\Windows\\System32\\dxgi.") + expName;
-        if (_stricmp(forwardTarget.c_str(), expectedForward.c_str()) != 0) {
-            std::fprintf(stderr, "FAIL: Export %s forwards to '%s', expected '%s'\n",
-                         expName.c_str(), forwardTarget.c_str(), expectedForward.c_str());
+        size_t matchIdx = 20;
+        for (size_t k = 0; k < 20; ++k) {
+            if (expName == kExpectedExports[k]) {
+                matchIdx = k;
+                break;
+            }
+        }
+        if (matchIdx >= 20) {
+            std::fprintf(stderr, "FAIL: Unexpected export name in dxgi.dll: %s\n", expName.c_str());
             ++g_failures;
             return false;
         }
-        seen[expectedIdx] = true;
+        EXPECT_TRUE(!seen[matchIdx], "duplicate export name");
+        seen[matchIdx] = true;
     }
 
     for (size_t i = 0; i < 20; ++i) {
         EXPECT_TRUE(seen[i], "missing one of the 20 dxgi.dll exports");
     }
 
-    // 3. Passive runtime proxy check: LoadLibraryW in non-dirttown.exe resolves all 20 exports cleanly
+    // 4. LIVE runtime trampoline test: LoadLibraryW(dxgi.dll), verify all 20 GetProcAddress entries,
+    //    and execute real CreateDXGIFactory1 + CreateDXGIFactory2 through our MASM trampolines!
     HMODULE mod = LoadLibraryW(dllPath.c_str());
     EXPECT_TRUE(mod != nullptr, "LoadLibraryW(dxgi.dll) failed");
     for (size_t i = 0; i < 20; ++i) {
@@ -909,9 +980,46 @@ bool Test6_DxgiDllPeVerification(const std::wstring& dllPath) {
             return false;
         }
     }
+
+    // IID_IDXGIFactory1 = {770aae78-f26f-4dba-a829-253c83d1b387}
+    static constexpr GUID kIidIdxgiFactory1 = {
+        0x770aae78u, 0xf26fu, 0x4dbau, { 0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87 }
+    };
+    using FnCreateDXGIFactory1 = HRESULT(WINAPI*)(const GUID* riid, void** ppFactory);
+    using FnCreateDXGIFactory2 = HRESULT(WINAPI*)(UINT flags, const GUID* riid, void** ppFactory);
+    using FnIUnknownRelease    = ULONG(WINAPI*)(void* self);
+
+    auto fnCreate1 = reinterpret_cast<FnCreateDXGIFactory1>(GetProcAddress(mod, "CreateDXGIFactory1"));
+    EXPECT_TRUE(fnCreate1 != nullptr, "GetProcAddress(CreateDXGIFactory1)");
+    void* factory1 = nullptr;
+    const HRESULT hr1 = fnCreate1(&kIidIdxgiFactory1, &factory1);
+    if (FAILED(hr1) || !factory1) {
+        std::fprintf(stderr, "FAIL: Live CreateDXGIFactory1 via MASM trampoline failed (hr=0x%08lx)\n",
+                     static_cast<unsigned long>(hr1));
+        FreeLibrary(mod);
+        ++g_failures;
+        return false;
+    }
+    auto** vtbl1 = *reinterpret_cast<void***>(factory1);
+    reinterpret_cast<FnIUnknownRelease>(vtbl1[2])(factory1);
+
+    auto fnCreate2 = reinterpret_cast<FnCreateDXGIFactory2>(GetProcAddress(mod, "CreateDXGIFactory2"));
+    EXPECT_TRUE(fnCreate2 != nullptr, "GetProcAddress(CreateDXGIFactory2)");
+    void* factory2 = nullptr;
+    const HRESULT hr2 = fnCreate2(0u, &kIidIdxgiFactory1, &factory2);
+    if (FAILED(hr2) || !factory2) {
+        std::fprintf(stderr, "FAIL: Live CreateDXGIFactory2 via MASM trampoline failed (hr=0x%08lx)\n",
+                     static_cast<unsigned long>(hr2));
+        FreeLibrary(mod);
+        ++g_failures;
+        return false;
+    }
+    auto** vtbl2 = *reinterpret_cast<void***>(factory2);
+    reinterpret_cast<FnIUnknownRelease>(vtbl2[2])(factory2);
+
     FreeLibrary(mod);
 
-    std::printf("PASS: Test 6 (dxgi.dll strictly KERNEL32.dll-only + all 20 @1..@20 forwarders verified)\n");
+    std::printf("PASS: Test 6 (dxgi.dll strictly KERNEL32.dll-only + 20 dynamic MASM trampolines + zero hardcoded forwarders + LIVE CreateDXGIFactory1/2 OK)\n");
     return true;
 }
 

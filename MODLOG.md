@@ -6,6 +6,26 @@
 
 ---
 
+## v1.0.1 — 2026-12-26 (Windows 10/11 Launch Fix, Loader-Lock Removal & F8 Wardrobe Cursor/Keyboard Fix)
+
+### Root Causes Fixed
+1. **Windows 10 / non-`C:\Windows` launch failure (`0xC0000139 STATUS_ENTRYPOINT_NOT_FOUND`):**
+   - `v1.0.0` used static PE linker forwarders (`#pragma comment(linker, "/EXPORT:...=C:\\Windows\\System32\\dxgi.<name>,@1..@20")`) including Windows 11-only `DXGIDisableVBlankVirtualization` and fixed Win11 ordinals. On Windows 10 or non-`C:\Windows` installs, Windows failed to resolve the forwarded entrypoint and refused to start `dirttown.exe`.
+   - **Fix:** Replaced static forwarders with a dynamic runtime x64 trampoline proxy (`src/dxgi.def` named exports + `src/dxgi_trampolines.asm` MASM x64 tail-jump trampolines preserving `RCX`/`RDX`/`R8`/`R9`, `XMM0..XMM3`, and 16-byte stack alignment + `src/dxgi_proxy.cpp` using `GetSystemDirectoryW` + `LoadLibraryW` inside `InitOnceExecuteOnce`). Missing OS-version-specific exports (such as Win11-only `DXGIDisableVBlankVirtualization` on Win10) return `E_NOTIMPL` (`0x80004001`) safely instead of crashing. Static imports remain strictly **`KERNEL32.dll`-only**.
+2. **Windows Loader Lock deadlock risk in `DllMain`:**
+   - `v1.0.0` ran `log::Init`, file I/O, AOB scanning, and `MinHook` (`CreateToolhelp32Snapshot` + `SuspendThread` + `VirtualProtect`) synchronously inside `DllMain(DLL_PROCESS_ATTACH)`, risking startup deadlocks with Steam/NVIDIA/Discord/RTSS overlays and sibling proxy DLLs (`VERSION.dll`, `WINMM.dll`).
+   - **Fix:** Stripped `DllMain(DLL_PROCESS_ATTACH)` to `DisableThreadLibraryCalls`, `GET_MODULE_HANDLE_EX_FLAG_PIN`, recording `g_selfModule`, and spawning a worker thread. Core hooks (`read_asset`, `asset_exists`, `emit_garments`) are now installed strictly outside Loader Lock via idempotent `EnsureCoreInstalledOnce()` (`InitOnceExecuteOnce`), triggered both on the first `CreateDXGIFactory` / `CreateDXGIFactory1` / `CreateDXGIFactory2` call (~30 ms into startup, well before `avatar.toml` is read) and by the worker thread before `InstallUiAsync()`. On unsupported `dirttown.exe` branches (e.g., public branch instead of `staging4`), logs a clear warning, installs 0 hooks, and forwards DXGI transparently so the game always launches.
+3. **F8 Wardrobe mouse cursor locked/hidden during 3D gameplay (Steam reports: D0ZER1ST & K.Plotnikof):**
+   - Disassembled `dirttown.exe` (`staging4` `0.2.0`, SDL3 + Dear ImGui `1.92.9`) and verified Dirt Town's mouse-lock helper `set_mouse_locked(SDL_Window*, bool)` at `RVA 0x00989be0` (calls `SDL_SetWindowRelativeMouseMode` + toggles `ImGuiConfigFlags_NoMouse` `0x10`), main-loop LMB gate at `RVA 0x00956878` (`io->WantCaptureMouse` at `ImGuiIO+0xC8`), main-loop mouse-lock & hotkey gate at `RVA 0x00957afa` / `0x0095694a` (`io->WantTextInput` at `ImGuiIO+0xCA`), and `ImGui_ImplSDL3_NewFrame` cursor check at `RVA 0x018b3ce6` (`io->MouseDrawCursor` at `ImGuiIO+0x71`).
+   - **Fix (Mouse):** While the `F8` Wardrobe is open, `Hook_hud_overlay` sets `io->WantTextInput` (`+0xCA`) and `io->WantCaptureMouse` (`+0xC8`), triggering Dirt Town's own native `set_mouse_locked(win, false)` (`SDL_SetWindowRelativeMouseMode(win, false)` + clears `ImGuiConfigFlags_NoMouse` + shows the native Windows OS cursor via `ImGui_ImplSDL3_NewFrame`) and blocking world LMB/ESC/WASD bleed-through. Because `ImGui::NewFrame()` clears `WantTextInput` every frame, closing the Wardrobe (or transitioning to Pause/Forward Station/Main Menu) automatically restores the exact native cursor state with zero leakage and full `Mod Economy` (`VERSION.dll`) Forward Station coexistence.
+   - **Fix (Keyboard):** Added full edge-triggered keyboard navigation (focused window only, lazily resolved `user32.dll`) while the Wardrobe is open: `Up`/`Down` (and `PageUp`/`PageDown`) cycles and immediately equips previous/next skin in the filtered list, `Left`/`Right` switches category filter, `R` picks a random skin, `Esc` closes the Wardrobe (with a 2-frame `WantTextInput` cooldown so `Esc` never opens Dirt Town's Pause Menu), plus a 1-line RU/EN keyboard hint in the Wardrobe footer.
+
+### Verification
+- **Build:** MSVC x64 (`cl.exe 19.51` + `ml64.exe 14.51`, Ninja Release, `/MT /W4 /WX /utf-8 /Brepro`, `ASM_MASM`) — 0 warnings, 0 errors.
+- **Automated Tests (`ctest` + live `dirttown.exe` + `CI=true --skip-game-exe`):** 6/6 tests PASS, including `KERNEL32.dll`-only static imports, 20/20 dynamic MASM trampoline exports (0 static PE forwarders, 0 hardcoded `C:\Windows\System32\dxgi` strings), **LIVE `LoadLibraryW(dxgi.dll)` + `CreateDXGIFactory1` / `CreateDXGIFactory2` execution**, 26/26 AOB + dual `0xE9` compatibility, and live binary verification of `0x00989be0`, `0x00956878` (`+0xC8`), `0x00957afa` (`+0xCA`), and `0x018b3ce6` (`+0x71`).
+
+---
+
 ## v1.0.0 — 2026-12-25 (Initial Public Release)
 
 ### Summary

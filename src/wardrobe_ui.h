@@ -46,6 +46,14 @@ struct ImGuiApi {
     PodVec2 (__fastcall* calc_text_size)(const char* text, const char* textEnd, bool hideAfterDoubleHash, float wrapWidth) = nullptr;
 };
 
+struct WardrobeNavInput {
+    bool prev_skin = false; // Up / PageUp edge
+    bool next_skin = false; // Down / PageDown edge
+    bool prev_cat  = false; // Left edge
+    bool next_cat  = false; // Right edge
+    bool random    = false; // R edge
+};
+
 struct WardrobeContext {
     ImGuiApi imgui{};
     const SkinsCatalog* catalog = nullptr;
@@ -54,6 +62,7 @@ struct WardrobeContext {
     int total_outfits = kVanillaOutfitCount;
     bool avatar_injected = false;
     bool use_ru = false;
+    WardrobeNavInput nav{};
 
     void (*on_select_outfit)(void* user, int newIndex, bool showToast) = nullptr;
     void (*on_config_changed)(void* user) = nullptr;

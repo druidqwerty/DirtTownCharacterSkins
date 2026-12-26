@@ -40,7 +40,7 @@ jobs:
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build
 
-      - name: Run Offline Unit Tests & PE Verification (KERNEL32-only + 20 dxgi exports)
+      - name: Run Offline Unit Tests & PE Verification (KERNEL32-only + 20 dynamic dxgi trampolines)
         env:
           CI: "true"
         shell: pwsh

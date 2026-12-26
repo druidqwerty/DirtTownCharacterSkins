@@ -28,8 +28,16 @@
 namespace dtcs::hooks {
 namespace {
 
-constexpr char kModVersion[] = "1.0.0";
+constexpr char kModVersion[] = "1.0.1";
 constexpr uint64_t kMaxVirtualAssetBytes = 64ull * 1024ull * 1024ull;
+
+// Verified Dear ImGui 1.92.9 ImGuiIO byte offsets in dirttown.exe (staging4 0.2.0):
+// - +0x71: MouseDrawCursor  (ImGui_ImplSDL3_NewFrame @ RVA 0x018b3ce6)
+// - +0xC8: WantCaptureMouse (main() LMB/re-lock gate @ RVA 0x00956878)
+// - +0xCA: WantTextInput    (main() mouse-lock gate  @ RVA 0x00957afa -> set_mouse_locked @ RVA 0x00989be0,
+//                            also suppresses game KEY_DOWN/ESC/WASD @ RVA 0x0095694a / 0x00957b63)
+constexpr size_t kImGuiIoWantCaptureMouseOff = 0xC8;
+constexpr size_t kImGuiIoWantTextInputOff    = 0xCA;
 
 // Exact MinGW GCC x64 / libstdc++ std::string ABI layout (32 bytes)
 struct LibstdcxxString {
@@ -77,6 +85,11 @@ struct LockGuard {
 };
 
 // Runtime state
+INIT_ONCE g_coreInitOnce = INIT_ONCE_STATIC_INIT;
+std::atomic<HMODULE> g_selfModule{nullptr};
+std::atomic<bool> g_isTargetGame{false};
+std::atomic<bool> g_coreInitDone{false};
+
 uintptr_t g_moduleBase = 0;
 std::wstring g_gameDir;
 std::string g_gameDirUtf8;
@@ -102,13 +115,51 @@ std::atomic<bool> g_avatarInjected{false};
 std::atomic<int>  g_activeOutfitIndex{0};
 std::atomic<int>  g_totalOutfits{kVanillaOutfitCount};
 
-// Render-thread-only UI state
+// Render-thread-only UI & keyboard state
+struct NavKeyState {
+    bool up = false;
+    bool down = false;
+    bool pgUp = false;
+    bool pgDn = false;
+    bool left = false;
+    bool right = false;
+    bool keyR = false;
+    bool esc = false;
+};
+
 bool g_startupToastShown = false;
 bool g_toggleKeyWasDown = false;
+bool g_wasPanelOpenLastFrame = false;
+int  g_closeInputSuppressFrames = 0;
+NavKeyState g_navKeys{};
 bool g_user32Resolved = false;
 FnGetAsyncKeyState         g_pGetAsyncKeyState         = nullptr;
 FnGetForegroundWindow      g_pGetForegroundWindow      = nullptr;
 FnGetWindowThreadProcessId g_pGetWindowThreadProcessId = nullptr;
+
+std::wstring GetModuleDirectory(HMODULE hModule) {
+    std::wstring path(512, L'\0');
+    for (;;) {
+        const DWORD written = GetModuleFileNameW(hModule, path.data(), static_cast<DWORD>(path.size()));
+        if (written == 0) {
+            return {};
+        }
+        if (written < path.size()) {
+            path.resize(static_cast<size_t>(written));
+            break;
+        }
+        if (path.size() >= 32768) {
+            return {};
+        }
+        path.resize(path.size() * 2);
+    }
+
+    const size_t sep = path.find_last_of(L"\\/");
+    if (sep == std::wstring::npos) {
+        return {};
+    }
+    return path.substr(0, sep);
+}
 
 // Deduplicate repetitive asset_exists missing logs
 std::unordered_set<std::string> g_loggedMissingAssets;
@@ -301,6 +352,21 @@ bool IsGameWindowFocused() {
     return fgPid == GetCurrentProcessId();
 }
 
+bool IsVkDown(int vk) {
+    return g_pGetAsyncKeyState && ((g_pGetAsyncKeyState(vk) & 0x8000) != 0);
+}
+
+void SyncNavKeyStates() {
+    g_navKeys.up    = IsVkDown(VK_UP);
+    g_navKeys.down  = IsVkDown(VK_DOWN);
+    g_navKeys.pgUp  = IsVkDown(VK_PRIOR);
+    g_navKeys.pgDn  = IsVkDown(VK_NEXT);
+    g_navKeys.left  = IsVkDown(VK_LEFT);
+    g_navKeys.right = IsVkDown(VK_RIGHT);
+    g_navKeys.keyR  = IsVkDown('R');
+    g_navKeys.esc   = IsVkDown(VK_ESCAPE);
+}
+
 // ============================================================================
 // Detours
 // ============================================================================
@@ -491,11 +557,13 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
         }
     }
 
-    // Edge-triggered toggle hotkey via lazily resolved user32.dll (KERNEL32.dll-only static imports)
+    // Edge-triggered toggle hotkey + Wardrobe keyboard navigation via lazily resolved user32.dll
+    // (preserves strictly KERNEL32.dll-only static imports).
     EnsureUser32Loaded();
-    if (g_pGetAsyncKeyState && IsGameWindowFocused()) {
+    const bool focused = IsGameWindowFocused();
+    if (g_pGetAsyncKeyState && focused) {
         const int vk = ToggleKeyToVk(cfgSnap.toggle_key);
-        const bool isDown = (g_pGetAsyncKeyState(vk) & 0x8000) != 0;
+        const bool isDown = IsVkDown(vk);
         if (isDown && !g_toggleKeyWasDown) {
             ui::TogglePanel();
         }
@@ -504,26 +572,96 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
         g_toggleKeyWasDown = false;
     }
 
-    if (!ui::IsPanelOpen()) {
-        return;
+    bool panelOpen = ui::IsPanelOpen();
+    ui::WardrobeNavInput nav{};
+
+    if (panelOpen && focused && g_pGetAsyncKeyState) {
+        if (!g_wasPanelOpenLastFrame) {
+            // Seed current key states on the frame the Wardrobe opens so held keys do not misfire.
+            SyncNavKeyStates();
+        } else {
+            auto pollEdge = [](int vk, bool& prev) -> bool {
+                const bool now = IsVkDown(vk);
+                const bool edge = now && !prev;
+                prev = now;
+                return edge;
+            };
+            const bool upEdge    = pollEdge(VK_UP,     g_navKeys.up);
+            const bool downEdge  = pollEdge(VK_DOWN,   g_navKeys.down);
+            const bool pgUpEdge  = pollEdge(VK_PRIOR,  g_navKeys.pgUp);
+            const bool pgDnEdge  = pollEdge(VK_NEXT,   g_navKeys.pgDn);
+            const bool leftEdge  = pollEdge(VK_LEFT,   g_navKeys.left);
+            const bool rightEdge = pollEdge(VK_RIGHT,  g_navKeys.right);
+            const bool rEdge     = pollEdge('R',       g_navKeys.keyR);
+            const bool escEdge   = pollEdge(VK_ESCAPE, g_navKeys.esc);
+
+            if (escEdge) {
+                ui::SetPanelOpen(false);
+                panelOpen = false;
+                // Keep WantTextInput set for 2 frames so any queued SDL_EVENT_KEY_DOWN(ESC)
+                // is ignored by RVA 0x0095694a and never opens Dirt Town's Pause Menu.
+                g_closeInputSuppressFrames = 2;
+            } else {
+                nav.prev_skin = upEdge || pgUpEdge;
+                nav.next_skin = downEdge || pgDnEdge;
+                nav.prev_cat  = leftEdge;
+                nav.next_cat  = rightEdge;
+                nav.random    = rEdge;
+            }
+        }
+    } else {
+        g_navKeys = NavKeyState{};
     }
 
-    HudCallbackUser cbUser{ game };
-    ui::WardrobeContext ctx{};
-    ctx.imgui = g_imgui;
-    ctx.catalog = &g_catalog;
-    ctx.config = &g_config;
-    ctx.active_outfit_index = g_activeOutfitIndex.load(std::memory_order_acquire);
-    ctx.total_outfits = g_avatarInjected.load(std::memory_order_acquire)
-        ? g_totalOutfits.load(std::memory_order_acquire)
-        : kVanillaOutfitCount;
-    ctx.avatar_injected = g_avatarInjected.load(std::memory_order_acquire);
-    ctx.use_ru = useRu;
-    ctx.on_select_outfit = OnSelectOutfitFromUi;
-    ctx.on_config_changed = OnConfigChangedFromUi;
-    ctx.user = &cbUser;
+    if (panelOpen) {
+        HudCallbackUser cbUser{ game };
+        ui::WardrobeContext ctx{};
+        ctx.imgui = g_imgui;
+        ctx.catalog = &g_catalog;
+        ctx.config = &g_config;
+        ctx.active_outfit_index = g_activeOutfitIndex.load(std::memory_order_acquire);
+        ctx.total_outfits = g_avatarInjected.load(std::memory_order_acquire)
+            ? g_totalOutfits.load(std::memory_order_acquire)
+            : kVanillaOutfitCount;
+        ctx.avatar_injected = g_avatarInjected.load(std::memory_order_acquire);
+        ctx.use_ru = useRu;
+        ctx.nav = nav;
+        ctx.on_select_outfit = OnSelectOutfitFromUi;
+        ctx.on_config_changed = OnConfigChangedFromUi;
+        ctx.user = &cbUser;
 
-    ui::RenderWardrobeOverlay(ctx);
+        ui::RenderWardrobeOverlay(ctx);
+        panelOpen = ui::IsPanelOpen();
+    }
+
+    // Native Dirt Town cursor release & exact restoration via verified ImGuiIO flags:
+    // - While Wardrobe is open: WantTextInput (+0xCA) = 1 triggers Dirt Town's main loop
+    //   (RVA 0x00957afa -> set_mouse_locked(win, false) @ RVA 0x00989be0), calling
+    //   SDL_SetWindowRelativeMouseMode(win, false), clearing ImGuiConfigFlags_NoMouse,
+    //   updating cached_locked ([rsp+0x30e] = 0), and letting ImGui_ImplSDL3_NewFrame show
+    //   the native Windows cursor. WantCaptureMouse (+0xC8) = 1 prevents world LMB clicks
+    //   and mouse re-capture.
+    // - When closed: ImGui::NewFrame() clears WantTextInput to 0 every frame, so Dirt Town
+    //   automatically re-locks the cursor in 3D gameplay or keeps it free in Forward Station
+    //   (Mod Economy / VERSION.dll), Pause Menu, or Chat with zero leakage or conflict.
+    void* io = g_imgui.get_io ? g_imgui.get_io() : nullptr;
+    if (io) {
+        auto* ioBytes = static_cast<uint8_t*>(io);
+        if (panelOpen) {
+            ioBytes[kImGuiIoWantCaptureMouseOff] = 1;
+            ioBytes[kImGuiIoWantTextInputOff]    = 1;
+        } else {
+            if (g_wasPanelOpenLastFrame) {
+                ioBytes[kImGuiIoWantCaptureMouseOff] = 1;
+            }
+            if (g_closeInputSuppressFrames > 0) {
+                ioBytes[kImGuiIoWantTextInputOff] = 1;
+                --g_closeInputSuppressFrames;
+            }
+        }
+    }
+
+    g_wasPanelOpenLastFrame = panelOpen;
 }
 
 void RunConfigOnlySyncFallbackLoop() {
@@ -534,15 +672,12 @@ void RunConfigOnlySyncFallbackLoop() {
     }
 }
 
-} // namespace
-
-bool InstallCoreSync(uintptr_t moduleBase, const std::wstring& dllDir) {
-    g_stopping.store(false, std::memory_order_release);
+bool InstallCoreInternal(uintptr_t moduleBase, const std::wstring& dllDir) {
     g_moduleBase = moduleBase;
     g_gameDir = dllDir;
     g_gameDirUtf8 = Utf8FromWide(dllDir);
 
-    log::Info("Dirt Town: Character Skins Pack v%s initializing (moduleBase=0x%llx)",
+    log::Info("Dirt Town: Character Skins Pack v%s initializing outside DllMain (moduleBase=0x%llx)",
               kModVersion, static_cast<unsigned long long>(moduleBase));
 
     // 1. Load skins catalog from <gameDir>\character_skins\skins.toml
@@ -575,10 +710,12 @@ bool InstallCoreSync(uintptr_t moduleBase, const std::wstring& dllDir) {
     log::Info("Initial resolved outfit index=%d (selected_skin=%s)",
               initialIdx, g_config.selected_skin.c_str());
 
-    // 3. Resolve core AOB targets synchronously (fast scan of 7 core signatures)
+    // 3. Resolve core AOB targets (graceful no-op on unsupported branches such as public instead of staging4)
     std::string diag;
     if (!ResolveCoreTargetsFromModule(moduleBase, g_targets, &diag)) {
-        log::Error("Core AOB resolution failed: %s", diag.c_str());
+        log::Warn("Unsupported dirttown.exe build (%s) — this mod requires the 'staging4' beta branch. "
+                  "Forwarding DXGI transparently with 0 hooks installed so the game launches safely.",
+                  diag.c_str());
         return false;
     }
 
@@ -596,13 +733,18 @@ bool InstallCoreSync(uintptr_t moduleBase, const std::wstring& dllDir) {
     g_stdStringDtor = reinterpret_cast<FnStdStringDtor>(g_targets.std_string_dtor);
     g_gameOpDelete = reinterpret_cast<FnGameOperatorDelete>(g_targets.game_operator_delete);
 
-    // 4. Initialize MinHook and hook read_asset + asset_exists immediately
+    // 4. Initialize MinHook (100% outside Loader Lock) and hook read_asset + asset_exists + emit_garments
     MH_STATUS st = MH_Initialize();
     if (st != MH_OK && st != MH_ERROR_ALREADY_INITIALIZED) {
         log::Error("MH_Initialize failed: %s (%d)", MH_StatusToString(st), static_cast<int>(st));
         return false;
     }
     g_mhInitialized.store(true, std::memory_order_release);
+
+    auto rollbackPartialHooks = []() {
+        (void)MH_DisableHook(MH_ALL_HOOKS);
+        (void)MH_RemoveHook(MH_ALL_HOOKS);
+    };
 
     st = MH_CreateHook(
         reinterpret_cast<LPVOID>(g_targets.read_asset),
@@ -611,6 +753,7 @@ bool InstallCoreSync(uintptr_t moduleBase, const std::wstring& dllDir) {
     );
     if (st != MH_OK) {
         log::Error("MH_CreateHook(read_asset) failed: %s", MH_StatusToString(st));
+        rollbackPartialHooks();
         return false;
     }
 
@@ -621,6 +764,7 @@ bool InstallCoreSync(uintptr_t moduleBase, const std::wstring& dllDir) {
     );
     if (st != MH_OK) {
         log::Error("MH_CreateHook(asset_exists) failed: %s", MH_StatusToString(st));
+        rollbackPartialHooks();
         return false;
     }
 
@@ -631,30 +775,72 @@ bool InstallCoreSync(uintptr_t moduleBase, const std::wstring& dllDir) {
     );
     if (st != MH_OK) {
         log::Error("MH_CreateHook(emit_garments) failed: %s", MH_StatusToString(st));
+        rollbackPartialHooks();
         return false;
     }
 
     st = MH_EnableHook(reinterpret_cast<LPVOID>(g_targets.read_asset));
     if (st != MH_OK) {
         log::Error("MH_EnableHook(read_asset) failed: %s", MH_StatusToString(st));
+        rollbackPartialHooks();
         return false;
     }
 
     st = MH_EnableHook(reinterpret_cast<LPVOID>(g_targets.asset_exists));
     if (st != MH_OK) {
         log::Error("MH_EnableHook(asset_exists) failed: %s", MH_StatusToString(st));
+        rollbackPartialHooks();
         return false;
     }
 
     st = MH_EnableHook(reinterpret_cast<LPVOID>(g_targets.emit_garments));
     if (st != MH_OK) {
         log::Error("MH_EnableHook(emit_garments) failed: %s", MH_StatusToString(st));
+        rollbackPartialHooks();
         return false;
     }
 
     g_coreInstalled.store(true, std::memory_order_release);
     log::Info("Core asset & outfit hooks active (read_asset + asset_exists + emit_garments)");
     return true;
+}
+
+BOOL CALLBACK InitCoreOnceCallback(PINIT_ONCE /*initOnce*/, PVOID /*param*/, PVOID* /*context*/) {
+    if (!g_stopping.load(std::memory_order_acquire)) {
+        HMODULE selfMod = g_selfModule.load(std::memory_order_acquire);
+        const std::wstring dllDir = selfMod ? GetModuleDirectory(selfMod) : std::wstring{};
+        if (!dllDir.empty()) {
+            dtcs::log::Init(dllDir + L"\\dirttown_character_skins.log");
+            const uintptr_t moduleBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+            if (moduleBase != 0) {
+                (void)InstallCoreInternal(moduleBase, dllDir);
+            } else {
+                log::Warn("GetModuleHandleW(nullptr) returned null; running in DXGI passthrough mode");
+            }
+        }
+    }
+    g_coreInitDone.store(true, std::memory_order_release);
+    return TRUE;
+}
+
+} // namespace
+
+void NotifyProcessAttach(HMODULE selfModule) {
+    g_stopping.store(false, std::memory_order_release);
+    g_selfModule.store(selfModule, std::memory_order_release);
+    g_isTargetGame.store(true, std::memory_order_release);
+}
+
+bool EnsureCoreInstalledOnce() {
+    if (!g_isTargetGame.load(std::memory_order_acquire) ||
+        g_stopping.load(std::memory_order_acquire)) {
+        return false;
+    }
+    if (g_coreInitDone.load(std::memory_order_acquire)) {
+        return g_coreInstalled.load(std::memory_order_acquire);
+    }
+    InitOnceExecuteOnce(&g_coreInitOnce, InitCoreOnceCallback, nullptr, nullptr);
+    return g_coreInstalled.load(std::memory_order_acquire);
 }
 
 void InstallUiAsync() {

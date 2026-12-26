@@ -4,7 +4,7 @@ Free and open source. The code is written by an AI; the direction, the testing a
 
 # Dirt Town: Character Skins Pack (20 Outfits)
 
-**v1.0.0 · Dirt Town (`AppID 5275590`, `staging4`) · 20 3D Crew Outfits + In-Game `F8` Wardrobe** — [Русский](#русский)
+**v1.0.1 · Dirt Town (`AppID 5275590`, `staging4`) · 20 3D Crew Outfits + In-Game `F8` Wardrobe** — [Русский](#русский)
 
 ![20 Character Outfits Preview](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/baec6e08084ca067fe44e9e6da0fde03a704ab43/docs/preview_grid.png)
 
@@ -17,9 +17,9 @@ Free and open source. The code is written by an AI; the direction, the testing a
 ### Key Features
 - **20 unique 3D character outfits across 4 categories:** every outfit has custom procedural 3D headgear (`head_01..20.skin`), custom 3D body gear with separate summer and winter clearances (`gear_01..20.skin` + `gear_01_w..20_w.skin`), and custom `1024×1024` PBR-baked workwear textures (flannel, puffer, pants, shorts, boots). All 4 vanilla outfits (`0..3`) remain untouched.
 - **100% original procedural 3D assets (no neural-network art, no vanilla assets redistributed):** all 60 `.skin` (`DIGS` v2) meshes and 160 `.png` textures are built deterministically by Blender 5.3.0 + Python scripts (`tools/`) with 74-bone skeleton rigging and verified winding/weights.
-- **In-Game `F8` Wardrobe (RU / EN):** press `F8` (configurable `F7..F10`) to switch outfits live with category filters, preview tooltips, startup toast, and automatic atomic saving to `character_skins_config.toml`.
-- **Zero `data.pack` edits & full Save-Guard safety:** injects virtual outfits strictly in memory without touching `data.pack` (preserves multiplayer `data stamps`) or game saves. Remove `dxgi.dll` and `character_skins/` at any time to revert cleanly to vanilla.
-- **Tested alongside `VERSION.dll` & `WINMM.dll`:** uses `dxgi.dll` forwarding (`KERNEL32.dll`-only static imports) and chains cleanly on top of **Dirt Town: Mod Economy** (`VERSION.dll`) and **Dirt Town Radio** (`WINMM.dll`).
+- **In-Game `F8` Wardrobe (RU / EN):** press `F8` (configurable `F7..F10`) to switch outfits live with automatic mouse cursor release & restoration, full keyboard navigation (`Up`/`Down` or `PageUp`/`PageDown` to equip skins, `Left`/`Right` to switch categories, `R` for random, `Esc` to close), preview tooltips, startup toast, and automatic atomic saving to `character_skins_config.toml`.
+- **Zero `data.pack` edits & full Save-Guard safety:** injects virtual outfits strictly in memory without touching `data.pack` (preserves multiplayer `data stamps`) or game saves. Gracefully passes through DXGI with zero hooks if launched on an unsupported game branch. Remove `dxgi.dll` and `character_skins/` at any time to revert cleanly to vanilla.
+- **Windows 10 & 11 ready, tested alongside `VERSION.dll` & `WINMM.dll`:** uses dynamic runtime x64 `dxgi.dll` trampolines via `GetSystemDirectoryW` (`KERNEL32.dll`-only static imports, zero MinHook/file I/O under `DllMain` Loader Lock) and chains cleanly on top of **Dirt Town: Mod Economy** (`VERSION.dll`) and **Dirt Town Radio** (`WINMM.dll`).
 
 ### All 20 Included Outfits
 
@@ -59,7 +59,7 @@ Free and open source. The code is written by an AI; the direction, the testing a
 
 ### Security & Transparency
 - **Minimal static imports:** `dxgi.dll` imports strictly **`KERNEL32.dll`** only (verified in CI by `test_character_skins.exe`). No obfuscation, no telemetry, no external network sockets.
-- **Proxy forwarding:** All 20 standard `dxgi` exports (`@1..@20`) are transparently forwarded to `C:\Windows\System32\dxgi.dll` — full source is in [`src/dxgi_proxy.cpp`](src/dxgi_proxy.cpp) (same standard mechanism as ReShade / Special K / UE4SS). Some antivirus heuristics may flag unsigned proxy DLLs; every release is publicly built on GitHub Actions with **`SHA256SUMS.txt`** and cryptographic **SLSA Build Provenance** (`actions/attest-build-provenance@v2`).
+- **Dynamic runtime proxy (Windows 10 & 11):** All 20 standard `dxgi` exports are resolved dynamically at runtime via `GetSystemDirectoryW` + `LoadLibraryW` (outside `DllMain`) using x64 MASM tail-jump trampolines — full source is in [`src/dxgi_proxy.cpp`](src/dxgi_proxy.cpp), [`src/dxgi_trampolines.asm`](src/dxgi_trampolines.asm), and [`src/dxgi.def`](src/dxgi.def) (no hardcoded `C:\Windows\System32` forwarders, safe on Windows 10, Windows 11, and custom Windows drives). Some antivirus heuristics may flag unsigned proxy DLLs; every release is publicly built on GitHub Actions with **`SHA256SUMS.txt`** and cryptographic **SLSA Build Provenance** (`actions/attest-build-provenance@v2`).
 
 ### Build from Source
 ```powershell
@@ -88,9 +88,9 @@ Copyright (c) 2026 druidqwerty. MIT License.
 ### Основные возможности
 - **20 уникальных 3D-скинов в 4 категориях** (Стройка, Тяжёлая техника, Специалисты, Экспедиция): каждый образ включает собственный 3D-головной убор (`head_01..20.skin`), 3D-экипировку для лета и зимы с раздельными зазорами (`gear_01..20.skin` и `gear_01_w..20_w.skin`) и `1024×1024` PBR-текстуры спецодежды (рубашка, куртка, штаны, шорты, ботинки). Все 4 ванильных скина сохраняются.
 - **100% процедурные 3D-ассеты без нейросетевых картинок и без файлов игры:** все 60 `.skin`-мешей (`DIGS` v2, 74 кости скелета) и 160 `.png`-текстур генерируются детерминированными скриптами Blender 5.3.0 + Python (`tools/`).
-- **Внутриигровой Гардероб по `F8` (RU / EN):** смена скина на лету, фильтры по категориям, настройка клавиши (`F7..F10`), уведомления и атомарное сохранение выбора в `character_skins_config.toml`.
-- **Без правки `data.pack` и безопасно для сохранений:** патчит каталог скинов только в памяти (`data stamps` для коопа не нарушаются), сейвы не затрагиваются. Удалить мод можно в любой момент, убрав `dxgi.dll` и папку `character_skins/`.
-- **Совместимость с `VERSION.dll` и `WINMM.dll`:** работает через минималистичный прокси `dxgi.dll` (импорт строго `KERNEL32.dll`) и корректно выстраивается в цепочку поверх **Mod Economy** и **Dirt Town Radio**.
+- **Внутриигровой Гардероб по `F8` (RU / EN):** смена скина на лету с автоматическим освобождением и возвратом курсора мыши, полным управлением с клавиатуры (`Up`/`Down` или `PageUp`/`PageDown` — смена скина, `Left`/`Right` — категории, `R` — случайный скин, `Esc` — закрыть), настройкой клавиши (`F7..F10`), уведомлениями и атомарным сохранением выбора в `character_skins_config.toml`.
+- **Без правки `data.pack` и безопасно для сохранений:** патчит каталог скинов только в памяти (`data stamps` для коопа не нарушаются), сейвы не затрагиваются; на неподдерживаемой ветке игры безопасно пропускает DXGI без установки хуков. Удалить мод можно в любой момент, убрав `dxgi.dll` и папку `character_skins/`.
+- **Совместимость с Windows 10/11, `VERSION.dll` и `WINMM.dll`:** работает через динамические runtime-трамплины `dxgi.dll` с `GetSystemDirectoryW` (импорт строго `KERNEL32.dll`, без MinHook и файлового I/O в `DllMain`) и корректно выстраивается в цепочку поверх **Mod Economy** и **Dirt Town Radio**.
 
 ### Установка
 - **Рекомендуемый способ (в 1 клик):** через **[Dirt Town Mod Installer](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — автоматическая проверка SHA-256, бэкап сейвов и безопасная установка/обновление.
@@ -100,7 +100,7 @@ Copyright (c) 2026 druidqwerty. MIT License.
   3. Запустите игру и нажмите **`F8`**, чтобы открыть Гардероб.
 
 ### Безопасность и прозрачность
-- **`dxgi.dll`** импортирует строго только системную **`KERNEL32.dll`** (проверяется в CI), без обфускации и без сетевых обращений. Все 20 экспортов `dxgi` прозрачно проброшены в `C:\Windows\System32\dxgi.dll` ([`src/dxgi_proxy.cpp`](src/dxgi_proxy.cpp)).
+- **`dxgi.dll`** импортирует строго только системную **`KERNEL32.dll`** (проверяется в CI), без обфускации и без сетевых обращений. Все 20 экспортов `dxgi` динамически разрешаются в рантайме через `GetSystemDirectoryW` и x64 MASM-трамплины ([`src/dxgi_proxy.cpp`](src/dxgi_proxy.cpp), [`src/dxgi_trampolines.asm`](src/dxgi_trampolines.asm), [`src/dxgi.def`](src/dxgi.def)) — без зашитых путей `C:\Windows\System32` и с полной поддержкой Windows 10 и Windows 11.
 - Каждый релиз публично собирается в GitHub Actions с `SHA256SUMS.txt` и криптографической аттестацией **SLSA Build Provenance** (`actions/attest-build-provenance@v2`).
 
 ### Мои моды для Dirt Town

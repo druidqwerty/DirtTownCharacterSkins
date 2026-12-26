@@ -1,0 +1,22 @@
+LIBRARY dxgi
+EXPORTS
+    ApplyCompatResolutionQuirking      = dtcs_dxgi_slot_00
+    CompatString                       = dtcs_dxgi_slot_01
+    CompatValue                        = dtcs_dxgi_slot_02
+    DXGIDumpJournal                    = dtcs_dxgi_slot_03
+    PIXBeginCapture                    = dtcs_dxgi_slot_04
+    PIXEndCapture                      = dtcs_dxgi_slot_05
+    PIXGetCaptureState                 = dtcs_dxgi_slot_06
+    SetAppCompatStringPointer          = dtcs_dxgi_slot_07
+    UpdateHMDEmulationStatus           = dtcs_dxgi_slot_08
+    CreateDXGIFactory                  = dtcs_dxgi_slot_09
+    CreateDXGIFactory1                 = dtcs_dxgi_slot_10
+    CreateDXGIFactory2                 = dtcs_dxgi_slot_11
+    DXGID3D10CreateDevice              = dtcs_dxgi_slot_12
+    DXGID3D10CreateLayeredDevice       = dtcs_dxgi_slot_13
+    DXGID3D10GetLayeredDeviceSize      = dtcs_dxgi_slot_14
+    DXGID3D10RegisterLayers            = dtcs_dxgi_slot_15
+    DXGIDeclareAdapterRemovalSupport   = dtcs_dxgi_slot_16
+    DXGIDisableVBlankVirtualization    = dtcs_dxgi_slot_17
+    DXGIGetDebugInterface1             = dtcs_dxgi_slot_18
+    DXGIReportAdapterConfiguration     = dtcs_dxgi_slot_19

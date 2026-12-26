@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(dirttown_character_skins LANGUAGES C CXX)
+project(dirttown_character_skins LANGUAGES C CXX ASM_MASM)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,8 +24,11 @@ if(NOT TARGET minhook)
     endif()
 endif()
 
-# Native dxgi.dll proxy + Dirt Town character skins hooks & ImGui wardrobe
+# Native dxgi.dll proxy (dynamic runtime MASM trampolines, Win10 & Win11 compatible)
+# + Dirt Town character skins hooks & ImGui wardrobe
 add_library(dxgi SHARED
+    src/dxgi.def
+    src/dxgi_trampolines.asm
     src/dxgi_proxy.cpp
     src/logger.cpp
     src/aob.cpp
@@ -44,13 +47,12 @@ target_include_directories(dxgi PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 target_compile_definitions(dxgi PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    UNICODE
-    _UNICODE
+    $<$<COMPILE_LANGUAGE:C,CXX>:WIN32_LEAN_AND_MEAN;NOMINMAX;UNICODE;_UNICODE>
 )
 if(MSVC)
-    target_compile_options(dxgi PRIVATE /W4 /WX /utf-8 /Brepro)
+    target_compile_options(dxgi PRIVATE
+        $<$<COMPILE_LANGUAGE:C,CXX>:/W4;/WX;/utf-8;/Brepro>
+    )
     target_link_options(dxgi PRIVATE /Brepro)
 endif()
 target_link_libraries(dxgi PRIVATE minhook)
