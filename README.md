@@ -2,26 +2,27 @@
 
 Free and open source. The code is written by an AI; the direction, the testing and the time are mine. If the mod made your game better: [support on Boosty](https://boosty.to/lrgpp).
 
-# Dirt Town: Character Skins Pack (20 Outfits)
+# Dirt Town: Character Skins Pack (40 Outfits)
 
-**v1.0.1 · Dirt Town (`AppID 5275590`, `staging4`) · 20 3D Crew Outfits + In-Game `F8` Wardrobe** — [Русский](#русский)
+**v1.1.0 · Dirt Town (`AppID 5275590`, `staging4`) · 40 3D Crew Outfits + In-Game `F8` Wardrobe** — [Русский](#русский)
 
-![20 Character Outfits Preview](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/baec6e08084ca067fe44e9e6da0fde03a704ab43/docs/preview_grid.png)
+![Character Outfits Preview 1-20](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/bdc38961f5c4d8941f4655d26c9ce4ac27385129/docs/preview_grid.png)
+![Character Outfits Preview 21-40](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/bdc38961f5c4d8941f4655d26c9ce4ac27385129/docs/preview_grid_2.png)
 
 ## English
 
-**Dirt Town: Character Skins Pack** adds **20 distinct 3D crew outfits** matching Dirt Town's realistic industrial, quarry, construction, heavy machinery, rescue, and expedition style — complete with an in-game **RU/EN Wardrobe (`F8`)** and full compatibility with **Mod Economy (`VERSION.dll`)** and **Dirt Town Radio (`WINMM.dll`)**.
+**Dirt Town: Character Skins Pack** adds **40 distinct 3D crew outfits** matching Dirt Town's realistic industrial, quarry, construction, heavy machinery, rescue, and expedition style — complete with an in-game **RU/EN Wardrobe (`F8`)** with category counters and full compatibility with **Mod Economy (`VERSION.dll`)** and **Dirt Town Radio (`WINMM.dll`)**.
 
 > **Required Game Build (`Staging 4`):** Requires the latest **`staging4`** test branch in Steam: right-click **Dirt Town** → **Properties...** → **Game Versions & Betas** → select **`staging4`** (*"The next build, before everyone gets it"*, no access code needed).
 
 ### Key Features
-- **20 unique 3D character outfits across 4 categories:** every outfit has custom procedural 3D headgear (`head_01..20.skin`), custom 3D body gear with separate summer and winter clearances (`gear_01..20.skin` + `gear_01_w..20_w.skin`), and custom `1024×1024` PBR-baked workwear textures (flannel, puffer, pants, shorts, boots). All 4 vanilla outfits (`0..3`) remain untouched.
-- **100% original procedural 3D assets (no neural-network art, no vanilla assets redistributed):** all 60 `.skin` (`DIGS` v2) meshes and 160 `.png` textures are built deterministically by Blender 5.3.0 + Python scripts (`tools/`) with 74-bone skeleton rigging and verified winding/weights.
-- **In-Game `F8` Wardrobe (RU / EN):** press `F8` (configurable `F7..F10`) to switch outfits live with automatic mouse cursor release & restoration, full keyboard navigation (`Up`/`Down` or `PageUp`/`PageDown` to equip skins, `Left`/`Right` to switch categories, `R` for random, `Esc` to close), preview tooltips, startup toast, and automatic atomic saving to `character_skins_config.toml`.
+- **40 unique 3D character outfits across 4 categories:** every outfit has custom procedural 3D headgear (`head_01..40.skin`), custom 3D body gear with separate summer and winter clearances (`gear_01..40.skin` + `gear_01_w..40_w.skin`), and custom `1024×1024` PBR-baked workwear textures (flannel, puffer, pants, shorts, boots). All 4 vanilla outfits (`0..3`) remain untouched (**44 total outfits**).
+- **100% original procedural 3D assets (no neural-network art, no vanilla assets redistributed):** all **120 `.skin`** (`DIGS` v2) meshes and **320 `.png`** textures are built deterministically by Blender 5.3.0 + Python scripts (`tools/`) with 74-bone skeleton rigging and verified winding/weights.
+- **In-Game `F8` Wardrobe (RU / EN):** press `F8` (configurable `F7..F10`) to browse category tabs with live counts (`All (44)`, `Construction (10)`, `Machinery (11)`, `Services (10)`, `Expedition (9)`, `Vanilla (4)`), switch outfits live with automatic mouse cursor release & restoration, full keyboard navigation (`Up`/`Down` or `PageUp`/`PageDown` to equip skins, `Left`/`Right` to switch categories, `R` for random, `Esc` to close), startup toast, and automatic atomic saving to `character_skins_config.toml`.
 - **Zero `data.pack` edits & full Save-Guard safety:** injects virtual outfits strictly in memory without touching `data.pack` (preserves multiplayer `data stamps`) or game saves. Gracefully passes through DXGI with zero hooks if launched on an unsupported game branch. Remove `dxgi.dll` and `character_skins/` at any time to revert cleanly to vanilla.
 - **Windows 10 & 11 ready, tested alongside `VERSION.dll` & `WINMM.dll`:** uses dynamic runtime x64 `dxgi.dll` trampolines via `GetSystemDirectoryW` (`KERNEL32.dll`-only static imports, zero MinHook/file I/O under `DllMain` Loader Lock) and chains cleanly on top of **Dirt Town: Mod Economy** (`VERSION.dll`) and **Dirt Town Radio** (`WINMM.dll`).
 
-### All 20 Included Outfits
+### All 40 Included Outfits
 
 | # | Category | Outfit (EN) | Образ (RU) | 3D Gear Highlights |
 |---:|---|---|---|---|
@@ -45,12 +46,32 @@ Free and open source. The code is written by an AI; the direction, the testing a
 | 18 | Specialist | **Site Paramedic** | Полевой фельдшер | White EMS helmet + red cross, hi-vis trauma vest & medpack |
 | 19 | Construction | **Timber Carpenter** | Мастер-плотник | Brown canvas cap + pencil, saddle-tan framing tool rig |
 | 20 | Expedition | **Backcountry Scout** | Экспедиционник | Forest knit beanie + aviators, alpine rucksack & bedroll |
+| 21 | Construction | **Asphalt Paver** | Асфальтоукладчик | Charcoal cap + bandana & respirator, hi-vis X-vest, heat apron & gaiters |
+| 22 | Construction | **Structural Ironworker** | Монтажник металлоконструкций | 7-fluted aluminum hard hat, leather bolt bags, spud wrench & sledge |
+| 23 | Construction | **Master Mason** | Каменщик-облицовщик | 8-panel flat cap + dust glasses, canvas bib apron, trowel & torpedo level |
+| 24 | Construction | **Industrial Painter** | Промышленный маляр | White Tyvek spray hood + respirator, paint-splatter coverall & HVLP gun |
+| 25 | Construction | **Pipefitter** | Монтажник трубопроводов | Welding cap + reversed teal hard hat, Stillson pipe wrench & gauge |
+| 26 | Heavy Machinery | **Dozer Operator** | Бульдозерист | Golden-amber cap + earmuffs & aviators, quilted vest & steel thermos |
+| 27 | Heavy Machinery | **Heavy Haul Escort** | Сопровождение негабарита | Neon-lime cap + amber LED strobe & headset, escort vest & traffic wand |
+| 28 | Heavy Machinery | **Fuel Tanker Driver** | Водитель бензовоза | Red FR helmet + raised splash shield, Nomex vest, gas analyzer & clamp |
+| 29 | Heavy Machinery | **Motor Grader Op** | Грейдерист | Royal-blue cap + shades & dust buff, organizer vest & laser receiver |
+| 30 | Heavy Machinery | **Heavy Lift Chief** | Бригадир тяжёлого крана | White brimless helmet + intercom, 3D crane remote belly-box & shackles |
+| 31 | Specialist | **Hazmat Responder** | Специалист химзащиты | Yellow Tychem hood + full gas mask, SCBA air cylinder & corrugated hose |
+| 32 | Specialist | **Hydraulic Specialist** | Мастер-гидравлик | Steel-blue bump cap + LED light & loupe, pressure gauge & coiled HP hose |
+| 33 | Specialist | **Mine Rescue** | Горноспасатель | Crimson helmet + twin-beam headlamp, rebreather pack & side crowbar |
+| 34 | Specialist | **Quarry Security** | Охрана карьера | Navy patrol kepi + brass badge & earpiece, patrol vest & Maglite baton |
+| 35 | Specialist | **Site Geologist** | Инженер-геолог | Cork pith helmet + brass loupe, rock pick hammer, sample sack & core pack |
+| 36 | Expedition | **Swamp Recovery** | Эвакуатор болот | Yellow oilskin sou'wester, marsh waders, coiled tow strap & winch hook |
+| 37 | Expedition | **Taiga Forester** | Таёжный егерь | Fur treukh cap + brass goggles, taiga camo, canvas rucksack & camp hatchet |
+| 38 | Expedition | **Alpine Climber** | Горный альпинист | Turquoise alpine helmet + goggles & buff, leg harness, rope pack & ice axe |
+| 39 | Expedition | **Desert Convoy** | Водитель пустыни | Sand keffiyeh + black agal & goggles, CamelBak hydration pack & canteens |
+| 40 | Expedition | **Night Shift Ops** | Ночная смена | Black beanie + twin floodlight, reflex X-vest, shoulder strobe & battery pack |
 
 ### How to Install
-- **Recommended (1-click):** Use **[Dirt Town Mod Installer](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — verifies SHA-256 hashes, backs up saves automatically, and installs/updates in one click.
-- **Manual (Steam Workshop or GitHub Releases):**
+- **Recommended (1-click):** Download the plain-text **[`DirtTownModInstaller.bat`](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — verifies SHA-256 hashes, checks `staging4`, backs up saves automatically, and installs/updates in one click.
+- **Manual (GitHub Releases):**
   1. Switch **Dirt Town** to **`staging4`** in Steam.
-  2. Copy **`dxgi.dll`** and the **`character_skins/`** folder next to **`dirttown.exe`** (from `...\Steam\steamapps\workshop\content\5275590\<workshop_id>\` or from the release `.zip`).
+  2. Download `DirtTownCharacterSkins-v1.1.0-win64.zip` from **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** and copy **`dxgi.dll`** and the **`character_skins/`** folder next to **`dirttown.exe`**. *(Per Dirt Town Steam Workshop rules, `.dll` files are hosted on GitHub Releases rather than the Workshop.)*
   3. Launch the game and press **`F8`** to open the Wardrobe.
 
 ### Co-op Note & Uninstall
@@ -69,6 +90,7 @@ cmake --build build
 ```
 
 ### My Mods for Dirt Town
+- **[Dirt Town Mod Installer](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — Plain-text `.bat` installer & repair utility for all my Dirt Town mods.
 - **[Dirt Town: Mod Economy](https://steamcommunity.com/sharedfiles/filedetails/?id=3862247526)** — Paid Forward Station shop for modded machinery, Economy Panel, Sell, Test Drive & co-op sync.
 - **[Dirt Town Radio](https://steamcommunity.com/sharedfiles/filedetails/?id=3862616563)** — Synchronized in-cab Yandex Music radio for solo and co-op.
 - **[Mercedes-Benz G 350 d | Station Wagon 4.5 Pack](https://steamcommunity.com/sharedfiles/filedetails/?id=3862313240)** — Five detailed W464 G 350 d expedition & utility vehicles.
@@ -81,22 +103,22 @@ Copyright (c) 2026 druidqwerty. MIT License.
 
 Бесплатно, исходники открыты. Код пишет нейросеть, а с меня — постановка задач, тесты и время. Если мод сделал игру лучше: [поддержать на Boosty](https://boosty.to/lrgpp).
 
-**Dirt Town: Character Skins Pack** добавляет **20 детальных 3D-образов персонажей** в реалистичном промышленном, карьерном, строительном, спасательном и экспедиционном стиле — со встроенным **Гардеробом на русском и английском (`F8`)** и полной совместимостью с **Mod Economy (`VERSION.dll`)** и **Dirt Town Radio (`WINMM.dll`)**.
+**Dirt Town: Character Skins Pack** добавляет **40 детальных 3D-образов персонажей** в реалистичном промышленном, карьерном, строительном, спасательном и экспедиционном стиле — со встроенным **Гардеробом на русском и английском (`F8`)** со счётчиками категорий и полной совместимостью с **Mod Economy (`VERSION.dll`)** и **Dirt Town Radio (`WINMM.dll`)**.
 
 > **Обязательный билд игры («Staging 4»):** требуется последняя тестовая ветка **`staging4`** в Steam: ПКМ по **Dirt Town** → **Свойства...** → **Версии и бета-версии** → выбрать **`staging4`** (*«The next build, before everyone gets it»*, код доступа не нужен).
 
 ### Основные возможности
-- **20 уникальных 3D-скинов в 4 категориях** (Стройка, Тяжёлая техника, Специалисты, Экспедиция): каждый образ включает собственный 3D-головной убор (`head_01..20.skin`), 3D-экипировку для лета и зимы с раздельными зазорами (`gear_01..20.skin` и `gear_01_w..20_w.skin`) и `1024×1024` PBR-текстуры спецодежды (рубашка, куртка, штаны, шорты, ботинки). Все 4 ванильных скина сохраняются.
-- **100% процедурные 3D-ассеты без нейросетевых картинок и без файлов игры:** все 60 `.skin`-мешей (`DIGS` v2, 74 кости скелета) и 160 `.png`-текстур генерируются детерминированными скриптами Blender 5.3.0 + Python (`tools/`).
-- **Внутриигровой Гардероб по `F8` (RU / EN):** смена скина на лету с автоматическим освобождением и возвратом курсора мыши, полным управлением с клавиатуры (`Up`/`Down` или `PageUp`/`PageDown` — смена скина, `Left`/`Right` — категории, `R` — случайный скин, `Esc` — закрыть), настройкой клавиши (`F7..F10`), уведомлениями и атомарным сохранением выбора в `character_skins_config.toml`.
+- **40 уникальных 3D-скинов в 4 категориях** (Стройка — 10, Тяжёлая техника — 11, Специалисты — 10, Экспедиция — 9): каждый образ включает собственный 3D-головной убор (`head_01..40.skin`), 3D-экипировку для лета и зимы с раздельными зазорами (`gear_01..40.skin` и `gear_01_w..40_w.skin`) и `1024×1024` PBR-текстуры спецодежды (рубашка, куртка, штаны, шорты, ботинки). Все 4 ванильных скина сохраняются (**всего 44 образа**).
+- **100% процедурные 3D-ассеты без нейросетевых картинок и без файлов игры:** все **120 `.skin`-мешей** (`DIGS` v2, 74 кости скелета) и **320 `.png`-текстур** генерируются детерминированными скриптами Blender 5.3.0 + Python (`tools/`).
+- **Внутриигровой Гардероб по `F8` (RU / EN):** фильтры категорий со счётчиками (`Все (44)`, `Стройка (10)`, `Техника (11)`, `Спецслужбы (10)`, `Экспедиция (9)`, `Ваниль (4)`), смена скина на лету с автоматическим освобождением и возвратом курсора мыши, полным управлением с клавиатуры (`Up`/`Down` или `PageUp`/`PageDown` — смена скина, `Left`/`Right` — категории, `R` — случайный скин, `Esc` — закрыть), настройкой клавиши (`F7..F10`), уведомлениями и атомарным сохранением выбора в `character_skins_config.toml`.
 - **Без правки `data.pack` и безопасно для сохранений:** патчит каталог скинов только в памяти (`data stamps` для коопа не нарушаются), сейвы не затрагиваются; на неподдерживаемой ветке игры безопасно пропускает DXGI без установки хуков. Удалить мод можно в любой момент, убрав `dxgi.dll` и папку `character_skins/`.
 - **Совместимость с Windows 10/11, `VERSION.dll` и `WINMM.dll`:** работает через динамические runtime-трамплины `dxgi.dll` с `GetSystemDirectoryW` (импорт строго `KERNEL32.dll`, без MinHook и файлового I/O в `DllMain`) и корректно выстраивается в цепочку поверх **Mod Economy** и **Dirt Town Radio**.
 
 ### Установка
-- **Рекомендуемый способ (в 1 клик):** через **[Dirt Town Mod Installer](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — автоматическая проверка SHA-256, бэкап сейвов и безопасная установка/обновление.
-- **Вручную (из Steam Workshop или GitHub Releases):**
+- **Рекомендуемый способ (в 1 клик):** скачайте текстовый **[`DirtTownModInstaller.bat`](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — автоматическая проверка `staging4` и SHA-256, бэкап сейвов и безопасная установка/обновление.
+- **Вручную (GitHub Releases):**
   1. Переключите **Dirt Town** на ветку **`staging4`** в Steam.
-  2. Скопируйте **`dxgi.dll`** и папку **`character_skins/`** рядом с **`dirttown.exe`**.
+  2. Скачайте `DirtTownCharacterSkins-v1.1.0-win64.zip` из **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** и скопируйте **`dxgi.dll`** и папку **`character_skins/`** рядом с **`dirttown.exe`**. *(По правилам Мастерской Steam для Dirt Town файлы `.dll` размещаются на GitHub, а не в Workshop.)*
   3. Запустите игру и нажмите **`F8`**, чтобы открыть Гардероб.
 
 ### Безопасность и прозрачность
@@ -104,6 +126,7 @@ Copyright (c) 2026 druidqwerty. MIT License.
 - Каждый релиз публично собирается в GitHub Actions с `SHA256SUMS.txt` и криптографической аттестацией **SLSA Build Provenance** (`actions/attest-build-provenance@v2`).
 
 ### Мои моды для Dirt Town
+- **[Dirt Town Mod Installer](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — текстовый `.bat`-установщик и ремонт запуска для всех моих модов Dirt Town.
 - **[Dirt Town: Mod Economy](https://steamcommunity.com/sharedfiles/filedetails/?id=3862247526)** — экономика для модовой техники, панель настроек, продажа, тест-драйв и кооп-синхронизация.
 - **[Dirt Town Radio](https://steamcommunity.com/sharedfiles/filedetails/?id=3862616563)** — синхронизированное радио Яндекс Музыки в кабине для соло и коопа.
 - **[Mercedes-Benz G 350 d | Пак Station Wagon 4.5](https://steamcommunity.com/sharedfiles/filedetails/?id=3862313240)** — пять детальных версий W464 G 350 d.
