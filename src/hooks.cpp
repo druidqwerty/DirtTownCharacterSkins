@@ -3,6 +3,7 @@
 #include "config.h"
 #include "coop_outfit.h"
 #include "logger.h"
+#include "skin_sync.h"
 #include "skins_catalog.h"
 #include "wardrobe_ui.h"
 
@@ -22,9 +23,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 extern "C" void dtcs_inlined_outfit_stub();
 extern "C" int32_t __fastcall dtcs_resolve_inlined_outfit(const void* game, int32_t walkerIdx);
@@ -32,8 +36,23 @@ extern "C" int32_t __fastcall dtcs_resolve_inlined_outfit(const void* game, int3
 namespace dtcs::hooks {
 namespace {
 
-constexpr char kModVersion[] = "1.1.2";
+constexpr char kModVersion[] = "1.2.0";
 constexpr uint64_t kMaxVirtualAssetBytes = 64ull * 1024ull * 1024ull;
+
+// Verified Peer & SteamLink offsets in dirttown.exe (staging4 0.2.0; shared with Mod Economy):
+constexpr size_t kMaxSessionPeersScan = 64;
+constexpr size_t kPeerLinkOff         = 0x00; // void*
+constexpr size_t kPeerPlayerIdOff     = 0x08; // int32_t
+constexpr size_t kPeerIsHostPeerOff   = 0x0C; // uint8_t
+constexpr size_t kLinkVtblSendOff     = 0x10; // void(__fastcall*)(void*, uint8_t, const uint8_t*, uint32_t)
+constexpr size_t kLinkVtblIsOpenOff   = 0x30; // bool(__fastcall*)(void*)
+
+struct LibstdcxxByteVec {
+    uint8_t* data;
+    size_t size;
+    size_t cap;
+};
+static_assert(sizeof(LibstdcxxByteVec) == 24, "LibstdcxxByteVec must be 24 bytes");
 
 // Verified Dear ImGui 1.92.9 ImGuiIO byte offsets in dirttown.exe (staging4 0.2.0):
 // - +0x71: MouseDrawCursor  (ImGui_ImplSDL3_NewFrame @ RVA 0x018b3ce6)
@@ -62,6 +81,12 @@ using FnStdStringDtor      = void(__fastcall*)(void* str);
 using FnGameOperatorDelete = void(__fastcall*)(void* ptr);
 using FnHudOverlay         = void(__fastcall*)(void* game, float dt);
 using FnShowToast          = void(__fastcall*)(void* game, LibstdcxxString* msg, LibstdcxxString* sub);
+using FnHandleNetMessage   = void(__fastcall*)(void* session, void* world, void* peer, const LibstdcxxByteVec* frame);
+using FnNetSessionDtor     = void(__fastcall*)(void* session);
+using FnNetSessionLeave    = void(__fastcall*)(void* session, double flushSec);
+using FnNetPeerDrop        = void(__fastcall*)(void* session, void* world, size_t peerIdx);
+using FnLinkSend           = void(__fastcall*)(void* link, uint8_t ch, const uint8_t* data, uint32_t len);
+using FnLinkIsOpen         = bool(__fastcall*)(void* link);
 
 using FnGetAsyncKeyState         = SHORT(WINAPI*)(int vKey);
 using FnGetForegroundWindow      = HWND(WINAPI*)();
@@ -109,17 +134,64 @@ FnStdStringDtor      g_stdStringDtor   = nullptr;
 FnGameOperatorDelete g_gameOpDelete    = nullptr;
 FnHudOverlay         g_origHudOverlay  = nullptr;
 FnShowToast          g_showToast       = nullptr;
+FnHandleNetMessage   g_origHandleNetMessage = nullptr;
+FnNetSessionDtor     g_origNetSessionDtor   = nullptr;
+FnNetSessionLeave    g_origNetSessionLeave  = nullptr;
+FnNetPeerDrop        g_origNetPeerDrop      = nullptr;
 ui::ImGuiApi         g_imgui{};
 
 std::atomic<bool> g_stopping{false};
 std::atomic<bool> g_mhInitialized{false};
 std::atomic<bool> g_coreInstalled{false};
 std::atomic<bool> g_uiInstalled{false};
+std::atomic<bool> g_netSyncInstalled{false};
 std::atomic<bool> g_inlinedPatchActive{false};
 std::atomic<bool> g_avatarInjected{false};
 std::atomic<int>  g_activeOutfitIndex{0};
 std::atomic<int>  g_totalOutfits{kVanillaOutfitCount};
 uint8_t g_inlinedOutfitOrigBytes[kInlinedOutfitPatchBytes]{};
+
+// Lock-free per-slot synced outfit indices for the hot render path (-1 = unsynced / vanilla).
+struct SyncedSlotTable {
+    std::atomic<int32_t> slots[sync::kMaxSkinSyncSlots];
+
+    SyncedSlotTable() {
+        for (auto& s : slots) {
+            s.store(-1, std::memory_order_relaxed);
+        }
+    }
+
+    int32_t Load(int32_t slot) const {
+        if (slot < 0 || static_cast<size_t>(slot) >= sync::kMaxSkinSyncSlots) {
+            return -1;
+        }
+        return slots[static_cast<size_t>(slot)].load(std::memory_order_acquire);
+    }
+
+    void Store(int32_t slot, int32_t outfitIdx) {
+        if (slot >= 0 && static_cast<size_t>(slot) < sync::kMaxSkinSyncSlots) {
+            slots[static_cast<size_t>(slot)].store(outfitIdx, std::memory_order_release);
+        }
+    }
+
+    void ClearAll() {
+        for (auto& s : slots) {
+            s.store(-1, std::memory_order_release);
+        }
+    }
+};
+
+SyncedSlotTable g_syncedSlots;
+
+// Co-op network sync session state (protected by g_lock; SteamLink::send is ALWAYS called outside g_lock).
+void* g_hostNetSession = nullptr;
+void* g_clientNetSession = nullptr;
+void* g_clientByeSession = nullptr;
+std::unordered_set<int32_t> g_hostSkinPeers;
+std::unordered_map<int32_t, std::string> g_hostPeerSkinIds;
+bool g_clientAnnouncedForSession = false;
+std::string g_clientLastAnnouncedSkinId;
+uint64_t g_lastClientAnnounceAttemptMs = 0;
 
 // Render-thread-only UI & keyboard state
 struct NavKeyState {
@@ -282,14 +354,17 @@ CoopGameSnapshot ReadCoopGameSnapshot(const void* game) {
     }
     const auto* base = static_cast<const uint8_t*>(game);
     int32_t localPlayerId = 0;
-    uint8_t isNetClient = 0;
+    uint8_t inMultiplayer = 0;
+    uint8_t isNetHost = 0;
     uint64_t numAltRaw = 0;
     std::memcpy(&localPlayerId, base + g_targets.game_local_player_id_off, sizeof(localPlayerId));
-    std::memcpy(&isNetClient, base + g_targets.game_is_net_client_off, sizeof(isNetClient));
+    std::memcpy(&inMultiplayer, base + g_targets.game_in_multiplayer_off, sizeof(inMultiplayer));
+    std::memcpy(&isNetHost, base + g_targets.game_is_net_host_off, sizeof(isNetHost));
     std::memcpy(&numAltRaw, base + g_targets.game_num_alt_outfits_off, sizeof(numAltRaw));
 
     snap.valid = true;
-    snap.is_net_client = (isNetClient != 0);
+    snap.in_multiplayer = (inMultiplayer != 0);
+    snap.is_net_host = (isNetHost != 0);
     snap.local_player_id = localPlayerId;
     if (numAltRaw > 0x00FFFFFFull) {
         snap.num_alt_outfits = 0x00FFFFFF;
@@ -305,7 +380,184 @@ int32_t ResolveInlinedOutfitForGame(const void* game, int32_t walkerIdx) {
         ? g_totalOutfits.load(std::memory_order_acquire)
         : kVanillaOutfitCount;
     const CoopGameSnapshot snap = ReadCoopGameSnapshot(game);
-    return ResolveOutfitForSlot(walkerIdx, activeIdx, totalOutfits, snap);
+    const int32_t syncedRemote = (snap.valid && snap.in_multiplayer) ? g_syncedSlots.Load(walkerIdx) : -1;
+    return ResolveOutfitForSlot(walkerIdx, activeIdx, totalOutfits, snap, syncedRemote);
+}
+
+bool SendPacketOnPeerLink(void* peer, const std::vector<uint8_t>& pkt) {
+    if (!peer || pkt.empty() || pkt.size() > static_cast<size_t>((std::numeric_limits<uint32_t>::max)())) {
+        return false;
+    }
+    void* link = nullptr;
+    std::memcpy(&link, static_cast<const uint8_t*>(peer) + kPeerLinkOff, sizeof(link));
+    if (!link) {
+        return false;
+    }
+    void* const* vtbl = nullptr;
+    std::memcpy(&vtbl, link, sizeof(vtbl));
+    if (!vtbl) {
+        return false;
+    }
+    const auto fnIsOpen = reinterpret_cast<FnLinkIsOpen>(vtbl[kLinkVtblIsOpenOff / sizeof(void*)]);
+    const auto fnSend   = reinterpret_cast<FnLinkSend>(vtbl[kLinkVtblSendOff / sizeof(void*)]);
+    if (!fnIsOpen || !fnSend || !fnIsOpen(link)) {
+        return false;
+    }
+    fnSend(link, 0, pkt.data(), static_cast<uint32_t>(pkt.size()));
+    return true;
+}
+
+bool ClearCoopSyncStateLocked() {
+    const bool hadState = (g_hostNetSession != nullptr || g_clientNetSession != nullptr ||
+                           !g_hostSkinPeers.empty() || !g_hostPeerSkinIds.empty());
+    g_hostNetSession = nullptr;
+    g_clientNetSession = nullptr;
+    g_clientByeSession = nullptr;
+    g_hostSkinPeers.clear();
+    g_hostPeerSkinIds.clear();
+    g_clientAnnouncedForSession = false;
+    g_clientLastAnnouncedSkinId.clear();
+    g_lastClientAnnounceAttemptMs = 0;
+    g_syncedSlots.ClearAll();
+    return hadState;
+}
+
+void ClearCoopSyncState(const char* reason, void* markByeSession = nullptr) {
+    bool hadState = false;
+    {
+        LockGuard lock;
+        hadState = ClearCoopSyncStateLocked();
+        g_clientByeSession = markByeSession;
+    }
+    if (hadState && reason) {
+        log::Info("Co-op skin sync state cleared (%s)", reason);
+    }
+}
+
+size_t BroadcastHostSkinSnapshot() {
+    if (!g_netSyncInstalled.load(std::memory_order_acquire) ||
+        !g_targets.coop_targets_resolved || !g_targets.net_sync_targets_resolved) {
+        return 0;
+    }
+
+    void* session = nullptr;
+    std::unordered_set<int32_t> targetPeers;
+    std::vector<sync::SkinSlotEntry> entries;
+    const int activeIdx = g_activeOutfitIndex.load(std::memory_order_acquire);
+    const std::string hostSkinId = OutfitIndexToSkinId(activeIdx, g_catalog);
+
+    {
+        LockGuard lock;
+        if (!g_hostNetSession || g_hostSkinPeers.empty()) {
+            return 0;
+        }
+        session = g_hostNetSession;
+        const uint8_t isHostByte = *(reinterpret_cast<const uint8_t*>(session) + g_targets.net_session_is_host_off);
+        if (isHostByte == 0) {
+            (void)ClearCoopSyncStateLocked();
+            return 0;
+        }
+        targetPeers = g_hostSkinPeers;
+        std::vector<int32_t> sortedPids(g_hostSkinPeers.begin(), g_hostSkinPeers.end());
+        std::sort(sortedPids.begin(), sortedPids.end());
+        entries.reserve(1 + sortedPids.size());
+        entries.push_back(sync::SkinSlotEntry{ 0, hostSkinId });
+        for (int32_t pid : sortedPids) {
+            auto it = g_hostPeerSkinIds.find(pid);
+            if (it != g_hostPeerSkinIds.end()) {
+                entries.push_back(sync::SkinSlotEntry{ pid, it->second });
+            }
+        }
+    }
+
+    const std::vector<uint8_t> pkt = sync::EncodeHostSkinSnapshot(entries);
+    if (pkt.empty()) {
+        return 0;
+    }
+
+    const auto* sessionBytes = static_cast<const uint8_t*>(session);
+    void* const* peersData = nullptr;
+    size_t peersCount = 0;
+    std::memcpy(&peersData, sessionBytes + g_targets.net_session_peers_data_off, sizeof(peersData));
+    std::memcpy(&peersCount, sessionBytes + g_targets.net_session_peers_data_off + sizeof(void*), sizeof(peersCount));
+    if (!peersData || peersCount == 0 || peersCount > kMaxSessionPeersScan) {
+        return 0;
+    }
+
+    size_t sent = 0;
+    for (size_t i = 0; i < peersCount; ++i) {
+        void* peer = peersData[i];
+        if (!peer) {
+            continue;
+        }
+        int32_t peerPid = -1;
+        std::memcpy(&peerPid, static_cast<const uint8_t*>(peer) + kPeerPlayerIdOff, sizeof(peerPid));
+        if (peerPid <= 0 || targetPeers.find(peerPid) == targetPeers.end()) {
+            continue;
+        }
+        if (SendPacketOnPeerLink(peer, pkt)) {
+            ++sent;
+        }
+    }
+
+    if (sent > 0) {
+        log::Info("Co-op skin sync (Host): broadcast snapshot (%zu slot(s), host='%s') to %zu modded peer(s)",
+                  entries.size(), hostSkinId.c_str(), sent);
+    }
+    return sent;
+}
+
+bool SendClientSkinAnnounce(int32_t localSlot, const std::string& skinId) {
+    if (!g_netSyncInstalled.load(std::memory_order_acquire) ||
+        !g_targets.coop_targets_resolved || !g_targets.net_sync_targets_resolved ||
+        localSlot <= 0) {
+        return false;
+    }
+
+    void* session = nullptr;
+    {
+        LockGuard lock;
+        session = g_clientNetSession;
+    }
+    if (!session || *(reinterpret_cast<const uint8_t*>(session) + g_targets.net_session_is_host_off) != 0) {
+        return false;
+    }
+
+    const std::vector<uint8_t> pkt = sync::EncodeClientSkinAnnounce(localSlot, skinId);
+    if (pkt.empty()) {
+        return false;
+    }
+
+    const auto* sessionBytes = static_cast<const uint8_t*>(session);
+    void* const* peersData = nullptr;
+    size_t peersCount = 0;
+    std::memcpy(&peersData, sessionBytes + g_targets.net_session_peers_data_off, sizeof(peersData));
+    std::memcpy(&peersCount, sessionBytes + g_targets.net_session_peers_data_off + sizeof(void*), sizeof(peersCount));
+    if (!peersData || peersCount == 0 || peersCount > kMaxSessionPeersScan) {
+        return false;
+    }
+
+    void* hostPeer = nullptr;
+    for (size_t i = 0; i < peersCount; ++i) {
+        void* p = peersData[i];
+        if (p && (*(reinterpret_cast<const uint8_t*>(p) + kPeerIsHostPeerOff) != 0)) {
+            hostPeer = p;
+            break;
+        }
+    }
+    if (!hostPeer || !SendPacketOnPeerLink(hostPeer, pkt)) {
+        return false;
+    }
+
+    {
+        LockGuard lock;
+        if (g_clientNetSession == session) {
+            g_clientAnnouncedForSession = true;
+            g_clientLastAnnouncedSkinId = skinId;
+        }
+    }
+    log::Info("Co-op skin sync (Guest): announced skin '%s' (slot=%d) to host", skinId.c_str(), localSlot);
+    return true;
 }
 
 bool InstallInlinedOutfitPatch() {
@@ -337,10 +589,11 @@ bool InstallInlinedOutfitPatch() {
 
     g_inlinedPatchActive.store(true, std::memory_order_release);
     log::Info("Co-op inlined walker outfit patch active (RVA=0x%llx, local_player_off=0x%x, "
-              "is_net_client_off=0x%x, num_alt_outfits_off=0x%x)",
+              "in_mp_off=0x%x, is_net_host_off=0x%x, num_alt_outfits_off=0x%x)",
               static_cast<unsigned long long>(g_targets.inlined_outfit_patch - g_moduleBase),
               g_targets.game_local_player_id_off,
-              g_targets.game_is_net_client_off,
+              g_targets.game_in_multiplayer_off,
+              g_targets.game_is_net_host_off,
               g_targets.game_num_alt_outfits_off);
     return true;
 }
@@ -554,11 +807,13 @@ void __fastcall Hook_emit_garments(uintptr_t a1, uintptr_t a2, uintptr_t a3, uin
         const CoopGameSnapshot snap = ReadCoopGameSnapshot(game);
         if (snap.valid) {
             const int32_t slot = static_cast<int32_t>(static_cast<uint32_t>(a3));
-            const int32_t targetOutfit = ResolveOutfitForSlot(slot, activeIdx, totalOutfits, snap);
+            const int32_t syncedRemote = snap.in_multiplayer ? g_syncedSlots.Load(slot) : -1;
+            const int32_t syncedHost   = snap.in_multiplayer ? g_syncedSlots.Load(0) : -1;
+            const int32_t targetOutfit = ResolveOutfitForSlot(slot, activeIdx, totalOutfits, snap, syncedRemote);
 
-            // Keep g_local_outfit aligned with local role (0 for co-op guest so host slot 0
-            // stays vanilla; activeIdx for host/solo/menu so title backdrop stays synced).
-            WriteLocalOutfitAtomic(ComputeLocalGlobalOutfitValue(activeIdx, totalOutfits, snap));
+            // Keep g_local_outfit aligned with slot 0 (Host's synced outfit on guest PCs,
+            // or activeIdx on host/solo/menu so title backdrop stays synced).
+            WriteLocalOutfitAtomic(ComputeLocalGlobalOutfitValue(activeIdx, totalOutfits, snap, syncedHost));
 
             const int32_t mappedArg = MapOutfitToEmitGarmentsArg(targetOutfit, snap.num_alt_outfits);
             if (mappedArg == 0) {
@@ -577,6 +832,215 @@ void __fastcall Hook_emit_garments(uintptr_t a1, uintptr_t a2, uintptr_t a3, uin
     g_origEmitGarments(a1, a2, a3, a4);
 }
 
+void __fastcall Hook_net_session_dtor(void* session) {
+    if (session) {
+        bool match = false;
+        {
+            LockGuard lock;
+            match = (g_hostNetSession == session || g_clientNetSession == session || g_clientByeSession == session);
+        }
+        if (match) {
+            ClearCoopSyncState("session destroyed");
+        }
+    }
+    g_origNetSessionDtor(session);
+}
+
+void __fastcall Hook_net_session_leave(void* session, double flushSec) {
+    if (session) {
+        bool match = false;
+        {
+            LockGuard lock;
+            match = (g_hostNetSession == session || g_clientNetSession == session || g_clientByeSession == session);
+        }
+        if (match) {
+            ClearCoopSyncState("session leave");
+        }
+    }
+    g_origNetSessionLeave(session, flushSec);
+}
+
+void __fastcall Hook_net_peer_drop(void* session, void* world, size_t peerIdx) {
+    const bool isHost = session && g_targets.coop_targets_resolved &&
+        (*(reinterpret_cast<const uint8_t*>(session) + g_targets.net_session_is_host_off) != 0);
+    bool droppedHostPeer = false;
+    int32_t droppedPeerPlayerId = -1;
+
+    if (session && g_targets.net_sync_targets_resolved) {
+        const auto* sessionBytes = static_cast<const uint8_t*>(session);
+        void* const* peersData = nullptr;
+        size_t peersCount = 0;
+        std::memcpy(&peersData, sessionBytes + g_targets.net_session_peers_data_off, sizeof(peersData));
+        std::memcpy(&peersCount, sessionBytes + g_targets.net_session_peers_data_off + sizeof(void*), sizeof(peersCount));
+        if (peersData != nullptr && peersCount <= kMaxSessionPeersScan && peerIdx < peersCount) {
+            void* peer = peersData[peerIdx];
+            if (peer) {
+                if (!isHost && (*(reinterpret_cast<const uint8_t*>(peer) + kPeerIsHostPeerOff) != 0)) {
+                    droppedHostPeer = true;
+                } else if (isHost) {
+                    std::memcpy(&droppedPeerPlayerId, static_cast<const uint8_t*>(peer) + kPeerPlayerIdOff, sizeof(droppedPeerPlayerId));
+                }
+            }
+        }
+    }
+
+    if (droppedHostPeer) {
+        ClearCoopSyncState("host peer dropped");
+    }
+
+    g_origNetPeerDrop(session, world, peerIdx);
+
+    if (isHost && droppedPeerPlayerId > 0 && static_cast<size_t>(droppedPeerPlayerId) < sync::kMaxSkinSyncSlots) {
+        bool needRebroadcast = false;
+        {
+            LockGuard lock;
+            const size_t erased = g_hostSkinPeers.erase(droppedPeerPlayerId);
+            g_hostPeerSkinIds.erase(droppedPeerPlayerId);
+            needRebroadcast = (erased > 0) && !g_hostSkinPeers.empty();
+        }
+        g_syncedSlots.Store(droppedPeerPlayerId, -1);
+        if (needRebroadcast) {
+            (void)BroadcastHostSkinSnapshot();
+        }
+    }
+}
+
+void __fastcall Hook_HandleNetMessage(
+    void* session,
+    void* world,
+    void* peer,
+    const LibstdcxxByteVec* frame
+) {
+    if (!g_targets.coop_targets_resolved || !g_targets.net_sync_targets_resolved) {
+        g_origHandleNetMessage(session, world, peer, frame);
+        return;
+    }
+
+    const bool isHost = session &&
+        (*(reinterpret_cast<const uint8_t*>(session) + g_targets.net_session_is_host_off) != 0);
+
+    if (isHost) {
+        bool hadPrevState = false;
+        {
+            LockGuard lock;
+            if (g_hostNetSession != session) {
+                hadPrevState = ClearCoopSyncStateLocked();
+                g_hostNetSession = session;
+            }
+        }
+        if (hadPrevState) {
+            log::Info("Co-op skin sync state cleared (new host session)");
+        }
+    } else if (session && peer && (*(reinterpret_cast<const uint8_t*>(peer) + kPeerIsHostPeerOff) != 0)) {
+        bool hadPrevState = false;
+        {
+            LockGuard lock;
+            if (g_clientByeSession != session && g_clientNetSession != session) {
+                hadPrevState = ClearCoopSyncStateLocked();
+                g_clientNetSession = session;
+            }
+        }
+        if (hadPrevState) {
+            log::Info("Co-op skin sync state cleared (new client session)");
+        }
+    }
+
+    // Intercept our dedicated 0x7D co-op skin sync frames before VERSION.dll or dirttown.exe sees them.
+    if (frame && frame->data && frame->size > 0 && frame->data[0] == sync::kSkinSyncOpcode) {
+        sync::SkinSyncPacket pkt{};
+        std::string err;
+        if (!sync::DecodeSkinSyncPacket(frame->data, frame->size, pkt, &err)) {
+            log::Warn("Co-op skin sync packet (0x%02X, %zu B) rejected: %s",
+                      static_cast<unsigned>(sync::kSkinSyncOpcode),
+                      frame->size,
+                      err.empty() ? "invalid" : err.c_str());
+            return;
+        }
+
+        const int totalOutfits = g_avatarInjected.load(std::memory_order_acquire)
+            ? g_totalOutfits.load(std::memory_order_acquire)
+            : kVanillaOutfitCount;
+
+        if (isHost && pkt.kind == sync::kSkinSyncKindClientAnnounce && peer && !pkt.entries.empty()) {
+            int32_t peerPid = -1;
+            std::memcpy(&peerPid, static_cast<const uint8_t*>(peer) + kPeerPlayerIdOff, sizeof(peerPid));
+            if (peerPid <= 0 || static_cast<size_t>(peerPid) >= sync::kMaxSkinSyncSlots) {
+                log::Warn("Co-op skin sync (Host): ignored announce from invalid peer player_id=%d", peerPid);
+                return;
+            }
+            const std::string& guestSkinId = pkt.entries[0].skin_id;
+            const int32_t resolvedIdx = sync::ResolveRemoteSkinIdToOutfitIndex(guestSkinId, g_catalog, totalOutfits);
+            {
+                LockGuard lock;
+                g_hostNetSession = session;
+                g_hostSkinPeers.insert(peerPid);
+                g_hostPeerSkinIds[peerPid] = guestSkinId;
+            }
+            g_syncedSlots.Store(peerPid, resolvedIdx);
+            log::Info("Co-op skin sync (Host): peer slot=%d selected '%s' -> outfit=%d",
+                      peerPid, guestSkinId.c_str(), resolvedIdx);
+            (void)BroadcastHostSkinSnapshot();
+            return;
+        }
+
+        if (!isHost && pkt.kind == sync::kSkinSyncKindHostSnapshot && peer &&
+            (*(reinterpret_cast<const uint8_t*>(peer) + kPeerIsHostPeerOff) != 0)) {
+            int32_t nextSlots[sync::kMaxSkinSyncSlots];
+            for (size_t i = 0; i < sync::kMaxSkinSyncSlots; ++i) {
+                nextSlots[i] = -1;
+            }
+            for (const sync::SkinSlotEntry& e : pkt.entries) {
+                if (e.slot >= 0 && static_cast<size_t>(e.slot) < sync::kMaxSkinSyncSlots) {
+                    nextSlots[static_cast<size_t>(e.slot)] =
+                        sync::ResolveRemoteSkinIdToOutfitIndex(e.skin_id, g_catalog, totalOutfits);
+                }
+            }
+            for (size_t i = 0; i < sync::kMaxSkinSyncSlots; ++i) {
+                g_syncedSlots.Store(static_cast<int32_t>(i), nextSlots[i]);
+            }
+            log::Info("Co-op skin sync (Guest): applied host snapshot (%zu slot(s), host outfit=%d)",
+                      pkt.entries.size(), nextSlots[0]);
+            return;
+        }
+
+        return;
+    }
+
+    // Clear synced skins immediately when host sends Bye (opcode 0x0F), then forward normally.
+    // Remember this dying session pointer so trailing queued frames cannot re-arm client announce.
+    const bool isHostBye = !isHost && frame && frame->data && frame->size > 0 &&
+        frame->data[0] == 0x0Fu && peer &&
+        (*(reinterpret_cast<const uint8_t*>(peer) + kPeerIsHostPeerOff) != 0);
+    if (isHostBye) {
+        ClearCoopSyncState("host sent bye", session);
+    }
+
+    g_origHandleNetMessage(session, world, peer, frame);
+
+    // Welcome (0x02) is processed in client_join_fn before run_world, so NetSession+local_player_id
+    // is already >= 1 on the first HandleNetMessage frame from Host; auto-announce once here.
+    if (!isHost && !isHostBye && session && peer &&
+        (*(reinterpret_cast<const uint8_t*>(peer) + kPeerIsHostPeerOff) != 0) &&
+        frame && frame->data && frame->size > 0 && frame->data[0] != 0x01u) {
+        int32_t sessionLocalPid = 0;
+        std::memcpy(&sessionLocalPid,
+                    static_cast<const uint8_t*>(session) + g_targets.net_session_local_player_id_off,
+                    sizeof(sessionLocalPid));
+        if (sessionLocalPid > 0 && static_cast<size_t>(sessionLocalPid) < sync::kMaxSkinSyncSlots) {
+            bool needAnnounce = false;
+            {
+                LockGuard lock;
+                needAnnounce = (g_clientNetSession == session) && !g_clientAnnouncedForSession;
+            }
+            if (needAnnounce) {
+                const int activeIdx = g_activeOutfitIndex.load(std::memory_order_acquire);
+                const std::string mySkinId = OutfitIndexToSkinId(activeIdx, g_catalog);
+                (void)SendClientSkinAnnounce(sessionLocalPid, mySkinId);
+            }
+        }
+    }
+}
+
 struct HudCallbackUser {
     void* game = nullptr;
 };
@@ -590,12 +1054,15 @@ void OnSelectOutfitFromUi(void* user, int newIndex, bool showToast) {
     g_activeOutfitIndex.store(clamped, std::memory_order_release);
     void* gamePtr = user ? static_cast<HudCallbackUser*>(user)->game : nullptr;
     const CoopGameSnapshot coopSnap = ReadCoopGameSnapshot(gamePtr);
-    WriteLocalOutfitAtomic(ComputeLocalGlobalOutfitValue(clamped, total, coopSnap));
+    const int32_t syncedHost = (coopSnap.valid && coopSnap.in_multiplayer) ? g_syncedSlots.Load(0) : -1;
+    WriteLocalOutfitAtomic(ComputeLocalGlobalOutfitValue(clamped, total, coopSnap, syncedHost));
 
     Config cfgCopy{};
+    std::string activeSkinId;
     {
         LockGuard lock;
-        g_config.selected_skin = OutfitIndexToSkinId(clamped, g_catalog);
+        activeSkinId = OutfitIndexToSkinId(clamped, g_catalog);
+        g_config.selected_skin = activeSkinId;
         cfgCopy = g_config;
     }
 
@@ -607,7 +1074,16 @@ void OnSelectOutfitFromUi(void* user, int newIndex, bool showToast) {
     const bool useRu = ShouldUseRussian(cfgCopy);
     const std::string displayName = ui::GetOutfitDisplayName(clamped, &g_catalog, useRu);
     log::Info("Active skin switched -> index=%d id=%s (%s)",
-              clamped, cfgCopy.selected_skin.c_str(), displayName.c_str());
+              clamped, activeSkinId.c_str(), displayName.c_str());
+
+    // Push live skin update across co-op network immediately!
+    if (IsCoopGuest(coopSnap)) {
+        if (coopSnap.local_player_id > 0) {
+            (void)SendClientSkinAnnounce(coopSnap.local_player_id, activeSkinId);
+        }
+    } else {
+        (void)BroadcastHostSkinSnapshot();
+    }
 
     if (showToast && cfgCopy.show_change_toast && user) {
         auto* cbUser = static_cast<HudCallbackUser*>(user);
@@ -649,23 +1125,57 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
     }
 
     // Keep local outfit synchronized every HUD frame (recovers from world reset at 0x0e06efc
-    // while keeping g_local_outfit == 0 on co-op guest PCs so Host slot 0 is never hijacked).
+    // while keeping g_local_outfit synced to Host's skin on co-op guest PCs).
     const int activeIdx = g_activeOutfitIndex.load(std::memory_order_acquire);
     const int totalOutfits = g_avatarInjected.load(std::memory_order_acquire)
         ? g_totalOutfits.load(std::memory_order_acquire)
         : kVanillaOutfitCount;
     const CoopGameSnapshot coopSnap = ReadCoopGameSnapshot(game);
-    WriteLocalOutfitAtomic(ComputeLocalGlobalOutfitValue(activeIdx, totalOutfits, coopSnap));
+    const int32_t syncedHost = (coopSnap.valid && coopSnap.in_multiplayer) ? g_syncedSlots.Load(0) : -1;
+    WriteLocalOutfitAtomic(ComputeLocalGlobalOutfitValue(activeIdx, totalOutfits, coopSnap, syncedHost));
 
     if (coopSnap.valid) {
-        const int roleFlag = coopSnap.is_net_client ? 1 : 0;
+        const bool isGuest = IsCoopGuest(coopSnap);
+        const int roleFlag = isGuest ? 2 : (coopSnap.in_multiplayer ? 1 : 0);
         if (roleFlag != g_lastLoggedCoopRole || coopSnap.local_player_id != g_lastLoggedLocalPlayerId) {
             g_lastLoggedCoopRole = roleFlag;
             g_lastLoggedLocalPlayerId = coopSnap.local_player_id;
-            log::Info("Avatar slot context: role=%s local_player_id=%d num_alt_outfits=%d",
-                      coopSnap.is_net_client ? "coop_guest" : "host_or_solo",
+            log::Info("Avatar slot context: role=%s local_player_id=%d in_mp=%d is_host=%d num_alt_outfits=%d",
+                      isGuest ? "coop_guest" : (coopSnap.in_multiplayer ? "coop_host" : "solo_or_menu"),
                       coopSnap.local_player_id,
+                      coopSnap.in_multiplayer ? 1 : 0,
+                      coopSnap.is_net_host ? 1 : 0,
                       coopSnap.num_alt_outfits);
+        }
+
+        // Belt-and-suspenders guest announce fallback (in case Welcome arrived before link/avatar settled).
+        if (isGuest && coopSnap.local_player_id > 0) {
+            const std::string mySkinId = OutfitIndexToSkinId(activeIdx, g_catalog);
+            const uint64_t nowMs = GetTickCount64();
+            bool needAnnounce = false;
+            {
+                LockGuard lock;
+                if (g_clientNetSession != nullptr &&
+                    (!g_clientAnnouncedForSession || g_clientLastAnnouncedSkinId != mySkinId) &&
+                    (g_lastClientAnnounceAttemptMs == 0 || (nowMs - g_lastClientAnnounceAttemptMs) >= 1000ull)) {
+                    g_lastClientAnnounceAttemptMs = nowMs;
+                    needAnnounce = true;
+                }
+            }
+            if (needAnnounce) {
+                (void)SendClientSkinAnnounce(coopSnap.local_player_id, mySkinId);
+            }
+        } else if (!coopSnap.in_multiplayer) {
+            // Left multiplayer cleanly: drop any residual synced peer slots.
+            bool stale = false;
+            {
+                LockGuard lock;
+                stale = (g_hostNetSession != nullptr || g_clientNetSession != nullptr ||
+                         g_clientByeSession != nullptr || !g_hostSkinPeers.empty());
+            }
+            if (stale) {
+                ClearCoopSyncState("returned to solo/menu");
+            }
         }
     }
 
@@ -989,26 +1499,148 @@ bool EnsureCoreInstalledOnce() {
     return g_coreInstalled.load(std::memory_order_acquire);
 }
 
+void InstallNetSyncHooks() {
+    if (!g_targets.coop_targets_resolved || g_stopping.load(std::memory_order_acquire)) {
+        return;
+    }
+
+    std::string netDiag;
+    if (!ResolveNetSyncTargetsFromModule(g_moduleBase, g_targets, &netDiag)) {
+        log::Warn("Optional co-op skin sync AOB missed (%s); local skins still work without network sync",
+                  netDiag.c_str());
+        return;
+    }
+
+    auto rollbackNetHooks = []() {
+        if (g_targets.handle_net_message) {
+            (void)MH_DisableHook(reinterpret_cast<LPVOID>(g_targets.handle_net_message));
+            (void)MH_RemoveHook(reinterpret_cast<LPVOID>(g_targets.handle_net_message));
+        }
+        if (g_targets.net_session_dtor) {
+            (void)MH_DisableHook(reinterpret_cast<LPVOID>(g_targets.net_session_dtor));
+            (void)MH_RemoveHook(reinterpret_cast<LPVOID>(g_targets.net_session_dtor));
+        }
+        if (g_targets.net_session_leave) {
+            (void)MH_DisableHook(reinterpret_cast<LPVOID>(g_targets.net_session_leave));
+            (void)MH_RemoveHook(reinterpret_cast<LPVOID>(g_targets.net_session_leave));
+        }
+        if (g_targets.net_peer_drop) {
+            (void)MH_DisableHook(reinterpret_cast<LPVOID>(g_targets.net_peer_drop));
+            (void)MH_RemoveHook(reinterpret_cast<LPVOID>(g_targets.net_peer_drop));
+        }
+    };
+
+    MH_STATUS st = MH_CreateHook(
+        reinterpret_cast<LPVOID>(g_targets.handle_net_message),
+        reinterpret_cast<LPVOID>(&Hook_HandleNetMessage),
+        reinterpret_cast<LPVOID*>(&g_origHandleNetMessage)
+    );
+    if (st != MH_OK) {
+        log::Warn("MH_CreateHook(handle_net_message) failed: %s; co-op skin sync disabled", MH_StatusToString(st));
+        rollbackNetHooks();
+        return;
+    }
+
+    st = MH_CreateHook(
+        reinterpret_cast<LPVOID>(g_targets.net_session_dtor),
+        reinterpret_cast<LPVOID>(&Hook_net_session_dtor),
+        reinterpret_cast<LPVOID*>(&g_origNetSessionDtor)
+    );
+    if (st != MH_OK) {
+        log::Warn("MH_CreateHook(net_session_dtor) failed: %s; co-op skin sync disabled", MH_StatusToString(st));
+        rollbackNetHooks();
+        return;
+    }
+
+    st = MH_CreateHook(
+        reinterpret_cast<LPVOID>(g_targets.net_session_leave),
+        reinterpret_cast<LPVOID>(&Hook_net_session_leave),
+        reinterpret_cast<LPVOID*>(&g_origNetSessionLeave)
+    );
+    if (st != MH_OK) {
+        log::Warn("MH_CreateHook(net_session_leave) failed: %s; co-op skin sync disabled", MH_StatusToString(st));
+        rollbackNetHooks();
+        return;
+    }
+
+    st = MH_CreateHook(
+        reinterpret_cast<LPVOID>(g_targets.net_peer_drop),
+        reinterpret_cast<LPVOID>(&Hook_net_peer_drop),
+        reinterpret_cast<LPVOID*>(&g_origNetPeerDrop)
+    );
+    if (st != MH_OK) {
+        log::Warn("MH_CreateHook(net_peer_drop) failed: %s; co-op skin sync disabled", MH_StatusToString(st));
+        rollbackNetHooks();
+        return;
+    }
+
+    if (MH_EnableHook(reinterpret_cast<LPVOID>(g_targets.handle_net_message)) != MH_OK ||
+        MH_EnableHook(reinterpret_cast<LPVOID>(g_targets.net_session_dtor)) != MH_OK ||
+        MH_EnableHook(reinterpret_cast<LPVOID>(g_targets.net_session_leave)) != MH_OK ||
+        MH_EnableHook(reinterpret_cast<LPVOID>(g_targets.net_peer_drop)) != MH_OK) {
+        log::Warn("MH_EnableHook failed for co-op skin sync hooks; rolling back net sync hooks");
+        rollbackNetHooks();
+        return;
+    }
+
+    g_netSyncInstalled.store(true, std::memory_order_release);
+    log::Info("Co-op skin sync 4/4 hooks active (opcode=0x%02X, hnm_e9=%s, dtor_e9=%s, leave_e9=%s, drop_e9=%s, peers_off=0x%x)",
+              static_cast<unsigned>(sync::kSkinSyncOpcode),
+              g_targets.handle_net_message_already_hooked ? "true" : "false",
+              g_targets.net_session_dtor_already_hooked ? "true" : "false",
+              g_targets.net_session_leave_already_hooked ? "true" : "false",
+              g_targets.net_peer_drop_already_hooked ? "true" : "false",
+              g_targets.net_session_peers_data_off);
+}
+
 void InstallUiAsync() {
     if (!g_coreInstalled.load(std::memory_order_acquire) || g_stopping.load(std::memory_order_acquire)) {
         return;
     }
+
+    const std::wstring localVersionDll = g_gameDir + L"\\VERSION.dll";
 
     // Resolve optional UI targets (hud_overlay + show_toast + 17 ImGui 1.92.9 functions)
     std::string uiDiag;
     if (!ResolveUiTargetsFromModule(g_moduleBase, g_targets, &uiDiag)) {
         log::Warn("Optional UI AOB resolution missed (%s); skins continue via character_skins_config.toml",
                   uiDiag.c_str());
+        if (DiskFileExists(localVersionDll) && g_targets.coop_targets_resolved) {
+            std::string netWaitDiag;
+            if (ResolveNetSyncTargetsFromModule(g_moduleBase, g_targets, &netWaitDiag) &&
+                !g_targets.handle_net_message_already_hooked && g_targets.handle_net_message != 0) {
+                log::Info("Local VERSION.dll detected (UI AOB missed); waiting cooperatively for its net hooks...");
+                constexpr int kWaitStepMs = 25;
+                constexpr int kMaxWaitMs = 2000;
+                int waitedMs = 0;
+                bool sawNetHook = false;
+                while (waitedMs < kMaxWaitMs && !g_stopping.load(std::memory_order_acquire)) {
+                    if (*reinterpret_cast<const volatile uint8_t*>(g_targets.handle_net_message) == 0xE9u) {
+                        sawNetHook = true;
+                        break;
+                    }
+                    Sleep(kWaitStepMs);
+                    waitedMs += kWaitStepMs;
+                }
+                if (g_stopping.load(std::memory_order_acquire)) {
+                    return;
+                }
+                if (sawNetHook) {
+                    Sleep(50);
+                    log::Info("Detected VERSION.dll 0xE9 trampoline on HandleNetMessage after %d ms", waitedMs);
+                }
+            }
+        }
+        InstallNetSyncHooks();
         RunConfigOnlySyncFallbackLoop();
         return;
     }
 
     // Cooperative compatibility with local VERSION.dll (Dirt Town: Mod Economy):
-    // Mod Economy checks exact unmodified 16-byte prologue on hud_overlay during its worker thread startup.
-    // Wait briefly for VERSION.dll to install its 0xE9 hook first, then chain cleanly on top of it!
-    const std::wstring localVersionDll = g_gameDir + L"\\VERSION.dll";
+    // Mod Economy checks exact unmodified prologues on hud_overlay and network hooks during its worker startup.
+    // Wait briefly for VERSION.dll to install its 0xE9 hooks first, then chain cleanly on top of them!
     if (!g_targets.hud_overlay_already_hooked && DiskFileExists(localVersionDll)) {
-        log::Info("Local VERSION.dll detected; waiting cooperatively for its hud_overlay scan/hook...");
+        log::Info("Local VERSION.dll detected; waiting cooperatively for its hud_overlay/net hooks...");
         constexpr int kWaitStepMs = 25;
         constexpr int kMaxWaitMs = 2000;
         int waitedMs = 0;
@@ -1026,11 +1658,14 @@ void InstallUiAsync() {
             return;
         }
         if (sawHook) {
+            // Brief settle so VERSION.dll's single MH_EnableHook(MH_ALL_HOOKS) finishes patching net hooks too.
+            Sleep(50);
             log::Info("Detected VERSION.dll 0xE9 trampoline on hud_overlay after %d ms; chaining safely on top",
                       waitedMs);
             // Re-verify hud_overlay prologue tolerance after VERSION.dll patched bytes [0..4]
             if (!ResolveUiTargetsFromModule(g_moduleBase, g_targets, &uiDiag)) {
                 log::Warn("Post-VERSION.dll UI re-verification failed: %s", uiDiag.c_str());
+                InstallNetSyncHooks();
                 RunConfigOnlySyncFallbackLoop();
                 return;
             }
@@ -1043,6 +1678,9 @@ void InstallUiAsync() {
     if (g_stopping.load(std::memory_order_acquire)) {
         return;
     }
+
+    // Install optional co-op network skin sync hooks (0x7D) cleanly on top of VERSION.dll if present.
+    InstallNetSyncHooks();
 
     g_showToast = reinterpret_cast<FnShowToast>(g_targets.show_toast);
     g_imgui.begin                = reinterpret_cast<decltype(g_imgui.begin)>(g_targets.imgui_begin);
@@ -1098,6 +1736,7 @@ void Shutdown(bool processTerminating) {
         return;
     }
 
+    ClearCoopSyncState("shutdown");
     RestoreInlinedOutfitPatch();
 
     if (g_mhInitialized.exchange(false, std::memory_order_acq_rel)) {
@@ -1106,6 +1745,7 @@ void Shutdown(bool processTerminating) {
     }
     g_coreInstalled.store(false, std::memory_order_release);
     g_uiInstalled.store(false, std::memory_order_release);
+    g_netSyncInstalled.store(false, std::memory_order_release);
 }
 
 } // namespace dtcs::hooks

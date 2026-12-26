@@ -16,12 +16,28 @@ struct ResolvedTargets {
     uintptr_t game_operator_delete = 0; // RVA 0x1c97450
     bool core_targets_resolved = false;
 
-    // Co-op avatar targets (4; dynamic AOB + RIP-relative decoding, zero hardcoded offsets)
-    uintptr_t inlined_outfit_patch = 0;     // RVA 0x0e036b5 (35-byte inlined walker outfit selection)
-    uint32_t  game_local_player_id_off = 0; // Game + 0x11b34 (int32_t local_player_id: 0=host/solo, >=1=guest)
-    uint32_t  game_is_net_client_off = 0;   // Game + 0x121e2 (uint8_t is_net_client: 0=host/solo, 1=guest)
-    uint32_t  game_num_alt_outfits_off = 0; // Game + 0x11418 (uint64_t num_alt_outfits from avatar.toml)
+    // Co-op avatar targets (dynamic AOB + RIP-relative decoding, zero hardcoded offsets)
+    uintptr_t inlined_outfit_patch = 0;            // RVA 0x0e036b5 (35-byte inlined seated-walker outfit selection)
+    uint32_t  game_local_player_id_off = 0;        // Game + 0x11b34 (int32_t local_player_id: 0=host/solo, >=1=guest)
+    uint32_t  game_in_multiplayer_off = 0;         // Game + 0x121e0 (uint8_t in_multiplayer: 0=solo/menu, 1=co-op)
+    uint32_t  game_is_net_host_off = 0;            // Game + 0x11a60 (uint8_t is_net_host: 1=host, 0=guest)
+    uint32_t  game_num_alt_outfits_off = 0;        // Game + 0x11418 (uint64_t num_alt_outfits from avatar.toml)
+    uint32_t  net_session_local_player_id_off = 0; // NetSession + 0x00a8 (int32_t local_player_id)
+    uint32_t  net_session_is_host_off = 0;         // NetSession + 0x1bbc (uint8_t is_host)
     bool      coop_targets_resolved = false;
+
+    // Optional Co-op Network Skin Sync targets (4 hooks; independent graceful degradation;
+    // all 4 tolerate 5-byte 0xE9 trampolines installed by VERSION.dll / Mod Economy)
+    uintptr_t handle_net_message = 0;              // RVA 0x0bca8f0
+    bool      handle_net_message_already_hooked = false;
+    uintptr_t net_session_dtor = 0;                // RVA 0x0baad50
+    bool      net_session_dtor_already_hooked = false;
+    uintptr_t net_session_leave = 0;               // RVA 0x0b96140
+    bool      net_session_leave_already_hooked = false;
+    uintptr_t net_peer_drop = 0;                   // RVA 0x0bc3de0
+    bool      net_peer_drop_already_hooked = false;
+    uint32_t  net_session_peers_data_off = 0;      // NetSession + 0x1460 (void** peers data; +8 = peers count)
+    bool      net_sync_targets_resolved = false;
 
     // Optional UI targets (19; independent graceful degradation so skins still work via config.toml)
     uintptr_t hud_overlay = 0;                // RVA 0x1323dc0 (accepts original or 0xE9 VERSION.dll hook)
@@ -60,7 +76,7 @@ bool ResolveCoreTargetsFromText(
 );
 
 // Resolve the 19 optional UI targets (hud_overlay + show_toast + 17 ImGui 1.92.9 functions)
-// into `inOut` without modifying already-resolved core fields.
+// into `inOut` without modifying already-resolved core/net fields.
 bool ResolveUiTargetsFromText(
     const uint8_t* textBytes,
     size_t textSize,
@@ -69,7 +85,17 @@ bool ResolveUiTargetsFromText(
     std::string* diagOut = nullptr
 );
 
-// Resolve both core (required) and UI (optional, graceful degradation) targets from raw .text bytes.
+// Resolve the 4 optional co-op network skin sync targets (handle_net_message, net_session_dtor,
+// net_session_leave, net_peer_drop; all 4 accept 0xE9 trampolines from VERSION.dll) into `inOut`.
+bool ResolveNetSyncTargetsFromText(
+    const uint8_t* textBytes,
+    size_t textSize,
+    uintptr_t textVA,
+    ResolvedTargets& inOut,
+    std::string* diagOut = nullptr
+);
+
+// Resolve core (required), optional UI, and optional co-op net sync targets from raw .text bytes.
 bool ResolveTargetsFromText(
     const uint8_t* textBytes,
     size_t textSize,
@@ -79,7 +105,7 @@ bool ResolveTargetsFromText(
 );
 
 // Inspect PE64 headers at moduleBase, locate .text, validate g_local_outfit inside SizeOfImage,
-// and resolve only the 7 core targets (fast synchronous startup path).
+// and resolve only the 7 core + co-op avatar targets (fast synchronous startup path).
 bool ResolveCoreTargetsFromModule(
     uintptr_t moduleBase,
     ResolvedTargets& out,
@@ -88,6 +114,13 @@ bool ResolveCoreTargetsFromModule(
 
 // Inspect PE64 headers at moduleBase and resolve optional UI targets into `inOut`.
 bool ResolveUiTargetsFromModule(
+    uintptr_t moduleBase,
+    ResolvedTargets& inOut,
+    std::string* diagOut = nullptr
+);
+
+// Inspect PE64 headers at moduleBase and resolve optional co-op net sync targets into `inOut`.
+bool ResolveNetSyncTargetsFromModule(
     uintptr_t moduleBase,
     ResolvedTargets& inOut,
     std::string* diagOut = nullptr

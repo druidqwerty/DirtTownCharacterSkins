@@ -2,6 +2,7 @@
 #include "config.h"
 #include "coop_outfit.h"
 #include "logger.h"
+#include "skin_sync.h"
 #include "skins_catalog.h"
 #include "wardrobe_ui.h"
 
@@ -667,18 +668,32 @@ bool Test5_AobVerificationAndE9Compat(const std::wstring& exePath) {
     EXPECT_EQ_U64(t.std_string_dtor      - imgBase, 0x1c4e810ULL, "std_string_dtor RVA");
     EXPECT_EQ_U64(t.game_operator_delete - imgBase, 0x1c97450ULL, "game_operator_delete RVA");
 
-    // Co-op avatar 4 (v1.1.2 dynamic AOB)
+    // Co-op avatar targets (v1.2.0 dynamic AOB: Game+0x11b34 / 0x121e0 / 0x11a60 / 0x11418 + NetSession+0xa8 / 0x1bbc)
     EXPECT_TRUE(t.coop_targets_resolved, "coop_targets_resolved on live dirttown.exe");
-    EXPECT_EQ_U64(t.inlined_outfit_patch - imgBase, 0x0e036b5ULL, "inlined_outfit_patch RVA");
-    EXPECT_EQ_U64(t.game_local_player_id_off,       0x0011b34ULL, "game_local_player_id_off");
-    EXPECT_EQ_U64(t.game_is_net_client_off,         0x00121e2ULL, "game_is_net_client_off");
-    EXPECT_EQ_U64(t.game_num_alt_outfits_off,       0x0011418ULL, "game_num_alt_outfits_off");
+    EXPECT_EQ_U64(t.inlined_outfit_patch - imgBase,   0x0e036b5ULL, "inlined_outfit_patch RVA");
+    EXPECT_EQ_U64(t.game_local_player_id_off,         0x0011b34ULL, "game_local_player_id_off");
+    EXPECT_EQ_U64(t.game_in_multiplayer_off,          0x00121e0ULL, "game_in_multiplayer_off");
+    EXPECT_EQ_U64(t.game_is_net_host_off,             0x0011a60ULL, "game_is_net_host_off");
+    EXPECT_EQ_U64(t.game_num_alt_outfits_off,         0x0011418ULL, "game_num_alt_outfits_off");
+    EXPECT_EQ_U64(t.net_session_local_player_id_off,  0x00000a8ULL, "net_session_local_player_id_off");
+    EXPECT_EQ_U64(t.net_session_is_host_off,          0x0001bbcULL, "net_session_is_host_off");
     {
         const size_t patchOff = static_cast<size_t>(t.inlined_outfit_patch - textVA);
         EXPECT_TRUE(patchOff + dtcs::kInlinedOutfitPatchBytes <= textSize, "inlined_outfit_patch in .text bounds");
         EXPECT_TRUE(dtcs::VerifyInlinedOutfitOriginalBytes(exeBytes.data() + rawOff + patchOff),
                     "live dirttown.exe inlined_outfit_patch matches expected 35-byte sequence");
     }
+
+    // Co-op Network Skin Sync 4/4 targets (v1.2.0)
+    EXPECT_TRUE(t.net_sync_targets_resolved, "net_sync_targets_resolved on live dirttown.exe");
+    EXPECT_TRUE(!t.handle_net_message_already_hooked && !t.net_session_dtor_already_hooked &&
+                !t.net_session_leave_already_hooked && !t.net_peer_drop_already_hooked,
+                "unmodified binary must have all net sync already_hooked flags == false");
+    EXPECT_EQ_U64(t.handle_net_message - imgBase, 0x0bca8f0ULL, "handle_net_message RVA");
+    EXPECT_EQ_U64(t.net_session_dtor   - imgBase, 0x0baad50ULL, "net_session_dtor RVA");
+    EXPECT_EQ_U64(t.net_session_leave  - imgBase, 0x0b96140ULL, "net_session_leave RVA");
+    EXPECT_EQ_U64(t.net_peer_drop      - imgBase, 0x0bc3de0ULL, "net_peer_drop RVA");
+    EXPECT_EQ_U64(t.net_session_peers_data_off,   0x0001460ULL, "net_session_peers_data_off");
 
     // Optional UI 19
     EXPECT_TRUE(t.ui_targets_resolved, "ui_targets_resolved");
@@ -705,36 +720,62 @@ bool Test5_AobVerificationAndE9Compat(const std::wstring& exePath) {
     EXPECT_EQ_U64(t.imgui_calc_text_size       - imgBase, 0x17efd40ULL, "imgui_calc_text_size RVA");
 
     // 5d. CRITICAL VERSION.dll (Mod Economy) compatibility test:
-    // Patch BOTH hud_overlay[0..4] AND imgui_push_id_str[0..4] with 5-byte E9 JMP trampolines
-    // and verify full 26/26 resolution STILL succeeds with exact RVAs!
+    // Patch ALL 6 shared targets (hud_overlay, imgui_push_id_str, handle_net_message, net_session_dtor,
+    // net_session_leave, net_peer_drop) with 5-byte E9 JMP trampolines and verify 100% resolution!
     {
         std::vector<uint8_t> patchedText(exeBytes.data() + rawOff, exeBytes.data() + rawOff + textSize);
-        const size_t hudOff = static_cast<size_t>(t.hud_overlay - textVA);
+        const size_t hudOff   = static_cast<size_t>(t.hud_overlay - textVA);
         const size_t pushIdOff = static_cast<size_t>(t.imgui_push_id_str - textVA);
+        const size_t hnmOff   = static_cast<size_t>(t.handle_net_message - textVA);
+        const size_t dtorOff  = static_cast<size_t>(t.net_session_dtor - textVA);
+        const size_t leaveOff = static_cast<size_t>(t.net_session_leave - textVA);
+        const size_t dropOff  = static_cast<size_t>(t.net_peer_drop - textVA);
         EXPECT_TRUE(hudOff + 16 <= patchedText.size(), "hud_overlay prologue within .text");
         EXPECT_TRUE(pushIdOff + 7 <= patchedText.size(), "imgui_push_id_str prologue within .text");
+        EXPECT_TRUE(hnmOff + 19 <= patchedText.size() && dtorOff + 10 <= patchedText.size() &&
+                    leaveOff + 14 <= patchedText.size() && dropOff + 19 <= patchedText.size(),
+                    "net sync prologues within .text");
 
-        patchedText[hudOff + 0] = 0xE9u;
-        patchedText[hudOff + 1] = 0x11u;
-        patchedText[hudOff + 2] = 0x22u;
-        patchedText[hudOff + 3] = 0x33u;
-        patchedText[hudOff + 4] = 0x44u;
-
-        patchedText[pushIdOff + 0] = 0xE9u;
-        patchedText[pushIdOff + 1] = 0x55u;
-        patchedText[pushIdOff + 2] = 0x66u;
-        patchedText[pushIdOff + 3] = 0x77u;
-        patchedText[pushIdOff + 4] = 0x88u;
+        auto patchE9 = [&](size_t off, uint8_t seed) {
+            patchedText[off + 0] = 0xE9u;
+            patchedText[off + 1] = seed;
+            patchedText[off + 2] = static_cast<uint8_t>(seed + 1u);
+            patchedText[off + 3] = static_cast<uint8_t>(seed + 2u);
+            patchedText[off + 4] = static_cast<uint8_t>(seed + 3u);
+        };
+        patchE9(hudOff, 0x11u);
+        patchE9(pushIdOff, 0x55u);
+        patchE9(hnmOff, 0x21u);
+        patchE9(dtorOff, 0x31u);
+        patchE9(leaveOff, 0x41u);
+        patchE9(dropOff, 0x61u);
 
         dtcs::ResolvedTargets e9Out{};
         std::string e9Diag;
         EXPECT_TRUE(dtcs::ResolveTargetsFromText(patchedText.data(), patchedText.size(), textVA, e9Out, &e9Diag),
-                    "ResolveTargetsFromText must succeed when hud_overlay + imgui_push_id_str have 0xE9 trampolines");
-        EXPECT_TRUE(e9Out.ui_targets_resolved, "ui_targets_resolved must stay true with dual 0xE9 trampolines");
-        EXPECT_TRUE(e9Out.hud_overlay_already_hooked, "hud_overlay_already_hooked must be true on 0xE9 prologue");
-        EXPECT_TRUE(e9Out.imgui_push_id_str_already_hooked, "imgui_push_id_str_already_hooked must be true on 0xE9 prologue");
-        EXPECT_EQ_U64(e9Out.hud_overlay, t.hud_overlay, "hud_overlay address must match with 0xE9 trampoline");
-        EXPECT_EQ_U64(e9Out.imgui_push_id_str, t.imgui_push_id_str, "imgui_push_id_str address must match with 0xE9 trampoline");
+                    "ResolveTargetsFromText must succeed when all 6 shared VERSION.dll hooks have 0xE9 trampolines");
+        EXPECT_TRUE(e9Out.ui_targets_resolved && e9Out.net_sync_targets_resolved,
+                    "both UI and net sync targets must stay resolved with 6x 0xE9 trampolines");
+        EXPECT_TRUE(e9Out.hud_overlay_already_hooked && e9Out.imgui_push_id_str_already_hooked &&
+                    e9Out.handle_net_message_already_hooked && e9Out.net_session_dtor_already_hooked &&
+                    e9Out.net_session_leave_already_hooked && e9Out.net_peer_drop_already_hooked,
+                    "all 6 already_hooked flags must be true");
+        EXPECT_EQ_U64(e9Out.hud_overlay, t.hud_overlay, "hud_overlay VA matches with 0xE9");
+        EXPECT_EQ_U64(e9Out.imgui_push_id_str, t.imgui_push_id_str, "imgui_push_id_str VA matches with 0xE9");
+        EXPECT_EQ_U64(e9Out.handle_net_message, t.handle_net_message, "handle_net_message VA matches with 0xE9");
+        EXPECT_EQ_U64(e9Out.net_session_dtor, t.net_session_dtor, "net_session_dtor VA matches with 0xE9");
+        EXPECT_EQ_U64(e9Out.net_session_leave, t.net_session_leave, "net_session_leave VA matches with 0xE9");
+        EXPECT_EQ_U64(e9Out.net_peer_drop, t.net_peer_drop, "net_peer_drop VA matches with 0xE9");
+
+        // Corrupting byte [5] of handle_net_message MUST reject net sync while keeping core + UI intact!
+        patchedText[hnmOff + 5] ^= 0xFFu;
+        dtcs::ResolvedTargets badHnm{};
+        std::string badHnmDiag;
+        EXPECT_TRUE(dtcs::ResolveTargetsFromText(patchedText.data(), patchedText.size(), textVA, badHnm, &badHnmDiag),
+                    "core + UI must survive handle_net_message prologue[5] corruption");
+        EXPECT_TRUE(badHnm.core_targets_resolved && badHnm.ui_targets_resolved && !badHnm.net_sync_targets_resolved,
+                    "net sync failure degrades cleanly without breaking core/UI");
+        patchedText[hnmOff + 5] ^= 0xFFu;
 
         // Corrupting byte [5] of imgui_push_id_str MUST reject UI while keeping core 7 intact!
         patchedText[pushIdOff + 5] ^= 0xFFu;
@@ -863,7 +904,7 @@ bool Test5_AobVerificationAndE9Compat(const std::wstring& exePath) {
         }
     }
 
-    std::printf("PASS: Test 5 (AOB 26/26 + co-op 4/4 + cursor/ImGuiIO offsets verified on dirttown.exe + dual 0xE9 compat + degradation + uniqueness)\n");
+    std::printf("PASS: Test 5 (AOB 26/26 + co-op 7/7 + net-sync 4/4 + 6x 0xE9 compat + cursor/ImGuiIO + degradation + uniqueness)\n");
     return true;
 }
 
@@ -1309,48 +1350,62 @@ bool Test7_V111AdaptiveWardrobeLayoutAndScaling() {
     return true;
 }
 
-// Test 8: v1.1.2 Co-op local-player outfit resolution, emit_garments argument mapping,
-//         35-byte inlined patch encoding, and synthetic co-op AOB decoding (always runs, even in CI)
+// Test 8: v1.2.0 Co-op local-player & synced-peer outfit resolution (Game+0x121e0/0x11a60/0x11b34),
+//         emit_garments argument mapping, 35-byte inlined patch, and synthetic co-op AOB decoding
 bool Test8_CoopOutfitResolutionAndPatch() {
-    // 1. Solo / Main Menu / Co-op Host (is_net_client == false, local_player_id == 0, 43 alt outfits)
+    // 1. Solo / Main Menu (in_mp=false, is_host=false, local_player_id=0) & Co-op Host (in_mp=true, is_host=true, id=0)
     {
-        const dtcs::CoopGameSnapshot host{ true, false, 0, 43 };
-        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 27, 44, host), 27ULL, "host slot 0 gets host's skin #27");
+        const dtcs::CoopGameSnapshot solo{ true, false, false, 0, 43 };
+        EXPECT_TRUE(!dtcs::IsCoopGuest(solo), "solo must not be coop guest");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 27, 44, solo), 27ULL, "solo slot 0 gets local skin #27");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(-1, 27, 44, solo), 0ULL, "negative slot resolves safely to 0");
+
+        const dtcs::CoopGameSnapshot host{ true, true, true, 0, 43 };
+        EXPECT_TRUE(!dtcs::IsCoopGuest(host), "host must not be coop guest");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 27, 44, host), 27ULL, "host slot 0 gets host skin #27");
         EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 0, 44, host), 0ULL, "host slot 0 gets vanilla_0");
-        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 27, 44, host), 1ULL, "remote guest #1 on host screen stays vanilla alt 1");
-        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(2, 27, 44, host), 2ULL, "remote guest #2 on host screen stays vanilla alt 2");
-        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(3, 27, 44, host), 3ULL, "remote guest #3 on host screen stays vanilla alt 3");
-        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(-1, 27, 44, host), 0ULL, "negative slot resolves safely to 0");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 27, 44, host, -1), 1ULL, "unsynced guest #1 stays vanilla alt 1");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 27, 44, host, 14), 14ULL, "synced guest #1 renders guest's custom skin #14 on host screen!");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 27, 44, host, 0), 0ULL, "synced guest #1 choosing vanilla_0 renders 0 on host screen!");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(2, 27, 44, host, -1), 2ULL, "unsynced guest #2 stays vanilla alt 2");
         EXPECT_EQ_U64(dtcs::ComputeLocalGlobalOutfitValue(27, 44, host), 27ULL, "host syncs g_local_outfit == 27");
     }
 
-    // 2. Co-op Guest #1 (is_net_client == true, local_player_id == 1, 43 alt outfits):
-    //    THE CORE BUG FIX — Guest #1's pick MUST change Guest #1 (slot 1), NEVER Host (slot 0)!
+    // 2. Co-op Guest #1 (in_mp=true, is_host=false, local_player_id=1, 43 alt outfits):
+    //    Guest #1's pick changes Guest #1 (slot 1), while Host (slot 0) shows Host's synced skin (or vanilla 0)!
     {
-        const dtcs::CoopGameSnapshot guest1{ true, true, 1, 43 };
-        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 27, 44, guest1), 0ULL, "HOST (slot 0) on guest screen MUST stay vanilla 0");
-        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 27, 44, guest1), 27ULL, "GUEST #1 (slot 1) MUST wear guest's chosen skin #27");
-        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(2, 27, 44, guest1), 2ULL, "other peer (slot 2) stays vanilla alt 2");
-        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(3, 27, 44, guest1), 3ULL, "other peer (slot 3) stays vanilla alt 3");
-        EXPECT_EQ_U64(dtcs::ComputeLocalGlobalOutfitValue(27, 44, guest1), 0ULL, "guest keeps g_local_outfit == 0 so host is untouched");
+        const dtcs::CoopGameSnapshot guest1{ true, true, false, 1, 43 };
+        EXPECT_TRUE(dtcs::IsCoopGuest(guest1), "guest #1 must be detected as coop guest");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 27, 44, guest1, -1), 0ULL, "unsynced HOST (slot 0) on guest screen stays vanilla 0");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 27, 44, guest1, 33), 33ULL, "synced HOST (slot 0) on guest screen shows HOST's custom skin #33!");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 27, 44, guest1, 9), 27ULL, "GUEST #1 (slot 1) ALWAYS wears own local pick #27 immediately");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(2, 27, 44, guest1, 41), 41ULL, "synced peer #2 on guest #1 screen shows peer #2's skin #41");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(3, 27, 44, guest1, -1), 3ULL, "unsynced peer #3 stays vanilla alt 3");
+        EXPECT_EQ_U64(dtcs::ComputeLocalGlobalOutfitValue(27, 44, guest1, -1), 0ULL, "unsynced host keeps g_local_outfit == 0");
+        EXPECT_EQ_U64(dtcs::ComputeLocalGlobalOutfitValue(27, 44, guest1, 33), 33ULL, "synced host sets g_local_outfit == 33 (host's skin, not guest's)");
 
         // Guest #1 explicitly selects vanilla_0 (index 0)
-        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 0, 44, guest1), 0ULL, "host stays 0 when guest picks vanilla_0");
-        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 0, 44, guest1), 0ULL, "guest #1 wears vanilla_0 when selected");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 0, 44, guest1, 33), 33ULL, "synced host stays #33 when guest picks vanilla_0");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 0, 44, guest1, -1), 0ULL, "guest #1 wears vanilla_0 when selected");
     }
 
-    // 3. Co-op Guest #2 (is_net_client == true, local_player_id == 2, 43 alt outfits)
+    // 3. Co-op Guest #2 (in_mp=true, is_host=false, local_player_id=2) + defense-in-depth when in_mp==false but id>0
     {
-        const dtcs::CoopGameSnapshot guest2{ true, true, 2, 43 };
+        const dtcs::CoopGameSnapshot guest2{ true, true, false, 2, 43 };
         EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 43, 44, guest2), 0ULL, "host stays 0 on guest #2 screen");
         EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 43, 44, guest2), 1ULL, "guest #1 stays vanilla alt 1 on guest #2 screen");
         EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(2, 43, 44, guest2), 43ULL, "guest #2 wears chosen skin #43");
-        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(3, 43, 44, guest2), 3ULL, "guest #3 stays vanilla alt 3 on guest #2 screen");
+
+        const dtcs::CoopGameSnapshot earlyGuest{ true, false, false, 1, 43 };
+        EXPECT_TRUE(dtcs::IsCoopGuest(earlyGuest), "local_player_id > 0 alone must detect guest as defense-in-depth");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 19, 44, earlyGuest), 0ULL, "early guest leaves host slot 0 untouched");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 19, 44, earlyGuest), 19ULL, "early guest applies skin to slot 1");
     }
 
-    // 4. Co-op Guest transient connect before server assigns local_player_id (is_net_client == true, id == 0)
+    // 4. Co-op Guest transient connect before server assigns local_player_id (in_mp=true, is_host=false, id=0)
     {
-        const dtcs::CoopGameSnapshot connecting{ true, true, 0, 43 };
+        const dtcs::CoopGameSnapshot connecting{ true, true, false, 0, 43 };
+        EXPECT_TRUE(dtcs::IsCoopGuest(connecting), "connecting guest detected via in_mp && !is_host");
         EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 15, 44, connecting), 0ULL, "connecting guest must NEVER hijack host slot 0");
         EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 15, 44, connecting), 1ULL, "slot 1 stays vanilla during connect");
         EXPECT_EQ_U64(dtcs::ComputeLocalGlobalOutfitValue(15, 44, connecting), 0ULL, "connecting guest keeps g_local_outfit == 0");
@@ -1358,12 +1413,13 @@ bool Test8_CoopOutfitResolutionAndPatch() {
 
     // 5. Edge cases: vanilla-only (0 custom skins, 3 alt outfits), zero alt outfits, out-of-range clamping
     {
-        const dtcs::CoopGameSnapshot vanillaGuest{ true, true, 1, 3 };
+        const dtcs::CoopGameSnapshot vanillaGuest{ true, true, false, 1, 3 };
         EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 2, 4, vanillaGuest), 0ULL, "vanilla-only guest leaves host at 0");
         EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 2, 4, vanillaGuest), 2ULL, "vanilla-only guest wears vanilla_2");
         EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 40, 44, vanillaGuest), 3ULL, "clamps to engine num_alt_outfits=3");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 2, 4, vanillaGuest, 99), 3ULL, "clamps oversized remote synced outfit to 3");
 
-        const dtcs::CoopGameSnapshot emptyAlt{ true, true, 1, 0 };
+        const dtcs::CoopGameSnapshot emptyAlt{ true, true, false, 1, 0 };
         EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 5, 44, emptyAlt), 0ULL, "zero alt outfits safe for slot 0");
         EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 5, 44, emptyAlt), 0ULL, "zero alt outfits safe for slot 1");
         EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(2, 5, 44, emptyAlt), 0ULL, "zero alt outfits no div-by-zero for slot 2");
@@ -1427,7 +1483,7 @@ bool Test8_CoopOutfitResolutionAndPatch() {
         }
     }
 
-    // 8. Synthetic Core + Co-op AOB decoding test (runs even in CI without dirttown.exe!)
+    // 8. Synthetic Core + Co-op AOB decoding test (kPatCoopRoleJoin + kPatCoopPlayerSlot dual cross-check; runs in CI!)
     {
         std::vector<uint8_t> synth(0x3000, 0xCCu);
         constexpr uintptr_t kSynthVA = 0x140001000ULL;
@@ -1455,7 +1511,7 @@ bool Test8_CoopOutfitResolutionAndPatch() {
             0x49,0x89,0xF0, 0xE8,0,0,0,0, 0x84,0xC0, 0x0F,0x84,0xF5,0x00,0x00,0x00,
             0xE8,0,0,0,0, 0x48,0x89,0xF2, 0x48,0x89,0xC1, 0xE8,0,0,0,0, 0x48,0x85,0xC0, 0x0F,0x95,0xC3
         });
-        // Core 3: emit_garments @ +0x400 (jne @ +0x426 -> +0x480; g_local_outfit @ +0x42C -> kSynthVA + 0x2F00)
+        // Core 3: emit_garments @ +0x400
         put(0x400, {
             0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,
             0x48,0x81,0xEC,0xA8,0x02,0x00,0x00,0x48,0x8B,0x79,0x08,
@@ -1465,11 +1521,10 @@ bool Test8_CoopOutfitResolutionAndPatch() {
         });
         putRel32(0x400 + 0x26 + 2, 0x400 + 0x26 + 6, 0x480);
         putRel32(0x400 + 0x2C + 2, 0x400 + 0x2C + 6, 0x2F00);
-        // emit_garments alt branch @ +0x480 (jle +0x1E -> +0x4A0 xor r14d,r14d; num_alt_off = 0x11418)
         put(0x480, { 0x7E, 0x1E, 0x4C, 0x8B, 0x8F, 0x18, 0x14, 0x01, 0x00, 0x4D, 0x85, 0xC9 });
         put(0x4A0, { 0x45, 0x31, 0xF6 });
 
-        // Core 4: g_local_outfit.ref2 / inlined_outfit_patch @ +0x600 (jne @ +0x609 -> +0x680; g_local_outfit @ +0x60F -> +0x2F00)
+        // Core 4: g_local_outfit.ref2 / inlined_outfit_patch @ +0x600
         put(0x600, {
             0x8B,0x84,0x24,0x80,0x00,0x00,0x00, 0x85,0xC0, 0x0F,0x85,0,0,0,0,
             0x8B,0x05,0,0,0,0, 0x31,0xD2,0x85,0xC0,0x0F,0x49,0xD0,
@@ -1477,7 +1532,6 @@ bool Test8_CoopOutfitResolutionAndPatch() {
         });
         putRel32(0x600 + 0x09 + 2, 0x600 + 0x09 + 6, 0x680);
         putRel32(0x600 + 0x0F + 2, 0x600 + 0x0F + 6, 0x2F00);
-        // ref2 alt branch @ +0x680 (num_alt_off = 0x11418)
         put(0x680, { 0x0F,0x8E,0x10,0x00,0x00,0x00, 0x48,0x8B,0x8E,0x18,0x14,0x01,0x00, 0x48,0x85,0xC9 });
 
         // Core 5: game_operator_new @ +0x800
@@ -1495,7 +1549,19 @@ bool Test8_CoopOutfitResolutionAndPatch() {
         });
         putRel32(0xA00 + 0x0F + 1, 0xA00 + 0x0F + 5, 0xB00);
 
-        // Co-op slot pattern @ +0xC00 (local_player_id_off = 0x11B34, is_net_client_off = 0x121E2)
+        // Co-op role join pattern @ +0xB80 (NetSession+0xA8 / 0x1BBC; Game+0x11B34 / 0x121E0 / 0x11A60)
+        put(0xB80, {
+            0x48,0x89,0xF2, 0x48,0x89,0xD9, 0xE8,0x55,0x54,0xFD,0xFF,
+            0x8B,0x83,0xA8,0x00,0x00,0x00,
+            0x48,0x89,0xF1,
+            0x89,0x86,0x34,0x1B,0x01,0x00,
+            0xE8,0x71,0x77,0x11,0x00,
+            0xC6,0x86,0xE0,0x21,0x01,0x00,0x01,
+            0x0F,0xB6,0x83,0xBC,0x1B,0x00,0x00,
+            0x88,0x86,0x60,0x1A,0x01,0x00
+        });
+
+        // Co-op slot pattern @ +0xC00 (independent cross-check of local_player_id_off = 0x11B34)
         put(0xC00, {
             0x48,0x8B,0x86,0x38,0x1B,0x01,0x00, 0x46,0x8B,0x04,0xA8,
             0x8B,0x86,0x34,0x1B,0x01,0x00, 0x41,0x39,0xC0, 0x0F,0x84,0x11,0x00,0x00,0x00,
@@ -1510,19 +1576,171 @@ bool Test8_CoopOutfitResolutionAndPatch() {
         EXPECT_TRUE(st.coop_targets_resolved, "synthetic coop_targets_resolved must be true");
         EXPECT_EQ_U64(st.inlined_outfit_patch, kSynthVA + 0x600ULL, "synthetic inlined_outfit_patch VA");
         EXPECT_EQ_U64(st.game_local_player_id_off, 0x11B34ULL, "synthetic local_player_id_off");
-        EXPECT_EQ_U64(st.game_is_net_client_off, 0x121E2ULL, "synthetic is_net_client_off");
+        EXPECT_EQ_U64(st.game_in_multiplayer_off, 0x121E0ULL, "synthetic in_multiplayer_off");
+        EXPECT_EQ_U64(st.game_is_net_host_off, 0x11A60ULL, "synthetic is_net_host_off");
         EXPECT_EQ_U64(st.game_num_alt_outfits_off, 0x11418ULL, "synthetic num_alt_outfits_off");
+        EXPECT_EQ_U64(st.net_session_local_player_id_off, 0xA8ULL, "synthetic net_session_local_player_id_off");
+        EXPECT_EQ_U64(st.net_session_is_host_off, 0x1BBCULL, "synthetic net_session_is_host_off");
 
-        // Mismatched num_alt_outfits cross-check must gracefully disable coop_targets_resolved while keeping core 7!
-        synth[0x680 + 9] ^= 0x01u;
+        // Mismatched local_player_id cross-check must reject coop targets safely while keeping core 7!
+        synth[0xC00 + 0x0D] ^= 0x04u;
         dtcs::ResolvedTargets mismatch{};
         EXPECT_TRUE(dtcs::ResolveCoreTargetsFromText(synth.data(), synth.size(), kSynthVA, mismatch, &sdiag),
-                    "core 7 must survive coop num_alt_outfits mismatch");
+                    "core 7 must survive coop local_player_id mismatch");
         EXPECT_TRUE(mismatch.core_targets_resolved && !mismatch.coop_targets_resolved,
-                    "mismatched num_alt_outfits must reject coop targets safely");
+                    "mismatched local_player_id must reject coop targets safely");
     }
 
-    std::printf("PASS: Test 8 (v1.1.2 co-op local-player outfit resolution, emit_garments mapping, 35B patch, synthetic co-op AOB)\n");
+    std::printf("PASS: Test 8 (v1.2.0 co-op guest/host/synced outfit resolution, emit_garments mapping, 35B patch, synthetic co-op AOB)\n");
+    return true;
+}
+
+// Test 9: v1.2.0 Co-op 0x7D Skin Sync Wire Codec (CRC32, tamper/truncation guards, skin_id resolution)
+//         + Synthetic 4/4 Net Sync AOB with 0xE9 trampoline tolerance (always runs, even in CI)
+bool Test9_CoopSkinSyncCodecAndNetAob() {
+    // 1. Standard IEEE 802.3 CRC32 check vector ("123456789" -> 0xCBF43926)
+    {
+        static constexpr uint8_t kVec[9] = { '1','2','3','4','5','6','7','8','9' };
+        EXPECT_EQ_U64(dtcs::sync::ComputeCrc32(kVec, sizeof(kVec)), 0xCBF43926ULL, "IEEE CRC32 test vector");
+    }
+
+    // 2. ClientAnnounce encode -> decode round-trip
+    {
+        const std::vector<uint8_t> pkt = dtcs::sync::EncodeClientSkinAnnounce(1, "bulldozer_pilot");
+        EXPECT_TRUE(!pkt.empty() && pkt[0] == dtcs::sync::kSkinSyncOpcode, "ClientAnnounce opcode 0x7D");
+
+        dtcs::sync::SkinSyncPacket dec{};
+        std::string err;
+        EXPECT_TRUE(dtcs::sync::DecodeSkinSyncPacket(pkt.data(), pkt.size(), dec, &err),
+                    "ClientAnnounce decode must succeed");
+        EXPECT_EQ_U64(dec.version, dtcs::sync::kSkinSyncProtoVersion, "proto version");
+        EXPECT_EQ_U64(dec.kind, dtcs::sync::kSkinSyncKindClientAnnounce, "packet kind");
+        EXPECT_EQ_U64(dec.entries.size(), 1ULL, "1 entry");
+        EXPECT_EQ_U64(static_cast<uint64_t>(dec.entries[0].slot), 1ULL, "slot 1");
+        EXPECT_TRUE(dec.entries[0].skin_id == "bulldozer_pilot", "skin_id round-trip");
+
+        // Bit-flip tamper -> CRC32 rejection
+        std::vector<uint8_t> badCrc = pkt;
+        badCrc.back() ^= 0x01u;
+        EXPECT_TRUE(!dtcs::sync::DecodeSkinSyncPacket(badCrc.data(), badCrc.size(), dec, &err),
+                    "tampered CRC must fail");
+        EXPECT_TRUE(err.find("CRC32") != std::string::npos, "CRC error diagnostic");
+
+        // Trailing garbage byte -> rejection
+        std::vector<uint8_t> extra = pkt;
+        extra.push_back(0x00u);
+        EXPECT_TRUE(!dtcs::sync::DecodeSkinSyncPacket(extra.data(), extra.size(), dec, &err),
+                    "trailing byte must fail");
+
+        // Truncated packet -> rejection
+        EXPECT_TRUE(!dtcs::sync::DecodeSkinSyncPacket(pkt.data(), pkt.size() - 1, dec, &err),
+                    "truncated packet must fail");
+
+        // Illegal skin_id characters rejected by encoder
+        EXPECT_TRUE(dtcs::sync::EncodeClientSkinAnnounce(1, "../evil").empty(), "path traversal skin_id rejected");
+        EXPECT_TRUE(dtcs::sync::EncodeClientSkinAnnounce(1, "").empty(), "empty skin_id rejected");
+        EXPECT_TRUE(dtcs::sync::EncodeClientSkinAnnounce(-1, "road_crew").empty(), "negative slot rejected");
+    }
+
+    // 3. HostSnapshot multi-player encode -> decode round-trip
+    {
+        const std::vector<dtcs::sync::SkinSlotEntry> entries = {
+            { 0, "road_crew" },
+            { 1, "emergency_rescue" },
+            { 2, "vanilla_0" },
+            { 3, "crawler_crane_chief" }
+        };
+        const std::vector<uint8_t> pkt = dtcs::sync::EncodeHostSkinSnapshot(entries);
+        EXPECT_TRUE(!pkt.empty() && pkt[0] == dtcs::sync::kSkinSyncOpcode, "HostSnapshot opcode 0x7D");
+
+        dtcs::sync::SkinSyncPacket dec{};
+        std::string err;
+        EXPECT_TRUE(dtcs::sync::DecodeSkinSyncPacket(pkt.data(), pkt.size(), dec, &err),
+                    "HostSnapshot decode must succeed");
+        EXPECT_EQ_U64(dec.kind, dtcs::sync::kSkinSyncKindHostSnapshot, "HostSnapshot kind");
+        EXPECT_EQ_U64(dec.entries.size(), 4ULL, "4 player entries");
+        EXPECT_TRUE(dec.entries[0].slot == 0 && dec.entries[0].skin_id == "road_crew", "slot 0");
+        EXPECT_TRUE(dec.entries[1].slot == 1 && dec.entries[1].skin_id == "emergency_rescue", "slot 1");
+        EXPECT_TRUE(dec.entries[2].slot == 2 && dec.entries[2].skin_id == "vanilla_0", "slot 2");
+        EXPECT_TRUE(dec.entries[3].slot == 3 && dec.entries[3].skin_id == "crawler_crane_chief", "slot 3");
+    }
+
+    // 4. Remote skin_id resolution (vanilla_0..3, custom catalog skins, unknown future skin -> -1)
+    {
+        dtcs::SkinsCatalog cat{};
+        EXPECT_TRUE(dtcs::ParseSkinsCatalogToml(
+            "version = \"1.1.0\"\n"
+            "[[skin]]\nid = \"site_foreman\"\nname_en = \"Site Foreman\"\n"
+            "[[skin]]\nid = \"road_crew\"\nname_en = \"Road Crew\"\n",
+            cat
+        ), "mini catalog parse");
+        EXPECT_EQ_U64(static_cast<uint64_t>(dtcs::sync::ResolveRemoteSkinIdToOutfitIndex("vanilla_0", cat, 6)), 0ULL, "vanilla_0 -> 0");
+        EXPECT_EQ_U64(static_cast<uint64_t>(dtcs::sync::ResolveRemoteSkinIdToOutfitIndex("vanilla_3", cat, 6)), 3ULL, "vanilla_3 -> 3");
+        EXPECT_EQ_U64(static_cast<uint64_t>(dtcs::sync::ResolveRemoteSkinIdToOutfitIndex("site_foreman", cat, 6)), 4ULL, "site_foreman -> 4");
+        EXPECT_EQ_U64(static_cast<uint64_t>(dtcs::sync::ResolveRemoteSkinIdToOutfitIndex("road_crew", cat, 6)), 5ULL, "road_crew -> 5");
+        EXPECT_EQ_U64(static_cast<uint32_t>(dtcs::sync::ResolveRemoteSkinIdToOutfitIndex("future_skin_99", cat, 6)),
+                      static_cast<uint32_t>(-1), "unknown remote skin safely falls back to -1");
+        EXPECT_EQ_U64(static_cast<uint32_t>(dtcs::sync::ResolveRemoteSkinIdToOutfitIndex("road_crew", cat, 4)),
+                      static_cast<uint32_t>(-1), "custom skin rejected if avatar.toml not injected (maxOutfits=4)");
+    }
+
+    // 5. Synthetic 4/4 Net Sync AOB + 0xE9 trampoline tolerance test (runs in CI without dirttown.exe!)
+    {
+        std::vector<uint8_t> synth(0x1000, 0xCCu);
+        constexpr uintptr_t kVA = 0x140001000ULL;
+        auto put = [&](size_t off, const std::vector<uint8_t>& b) {
+            std::memcpy(synth.data() + off, b.data(), b.size());
+        };
+
+        // handle_net_message @ +0x100 (prologue 19B + body at +0x16D)
+        put(0x100, { 0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x81,0xEC,0x18,0x0B,0x00,0x00 });
+        put(0x16D, { 0x49,0x89,0xCE,0x48,0x89,0xD3,0x4C,0x89,0xC5,0x4D,0x89,0xCC,0x48,0x8D,0xB4,0x24,0x5F,0x0A,0x00,0x00,0x48,0x83,0xE6,0xE0,0x49,0x83,0x79,0x08,0x00 });
+        // net_session_dtor @ +0x300 (prologue 10B + body at +0x30A)
+        put(0x300, { 0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53 });
+        put(0x30A, { 0x48,0x83,0xEC,0x20,0x48,0x8B,0x1D,0x0B,0x58,0x43,0x01,0x48,0x89,0xCF,0x48,0x85,0xDB,0x74,0x2D });
+        // net_session_leave @ +0x400 (prologue 14B + body at +0x40E)
+        put(0x400, { 0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x83,0xEC,0x70 });
+        put(0x40E, { 0xC5,0xF8,0x11,0x74,0x24,0x40,0xC5,0xF8,0x11,0x7C,0x24,0x50,0xC5,0x78,0x11,0x44,0x24,0x60,0xC4,0x41,0x39,0xEF,0xC0 });
+        // net_peer_drop @ +0x500 (prologue 19B + body at +0x513 with peers_data_off = 0x1460)
+        put(0x500, { 0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x81,0xEC,0xC8,0x00,0x00,0x00 });
+        put(0x513, {
+            0xC5,0xF8,0x11,0xB4,0x24,0xA0,0x00,0x00,0x00,
+            0xC5,0xF8,0x11,0xBC,0x24,0xB0,0x00,0x00,0x00,
+            0x48,0x8D,0x3D,0x44,0xF8,0xFB,0x00,
+            0x48,0x8B,0x81,0x60,0x14,0x00,0x00,
+            0x4E,0x8B,0x24,0xC0,0x49,0x89,0xCD,0x49,0x8B,0x0C,0x24
+        });
+
+        dtcs::ResolvedTargets nt{};
+        std::string diag;
+        EXPECT_TRUE(dtcs::ResolveNetSyncTargetsFromText(synth.data(), synth.size(), kVA, nt, &diag),
+                    "synthetic unmodified net sync AOB must succeed");
+        EXPECT_TRUE(nt.net_sync_targets_resolved && !nt.handle_net_message_already_hooked &&
+                    !nt.net_session_dtor_already_hooked && !nt.net_session_leave_already_hooked &&
+                    !nt.net_peer_drop_already_hooked, "unmodified net flags");
+        EXPECT_EQ_U64(nt.net_session_peers_data_off, 0x1460ULL, "decoded peers_data_off");
+
+        // Patch all 4 with 0xE9 trampolines (simulating VERSION.dll loaded first)
+        for (size_t off : { size_t(0x100), size_t(0x300), size_t(0x400), size_t(0x500) }) {
+            synth[off + 0] = 0xE9u;
+            synth[off + 1] = 0xAAu;
+            synth[off + 2] = 0xBBu;
+            synth[off + 3] = 0xCCu;
+            synth[off + 4] = 0xDDu;
+        }
+        EXPECT_TRUE(dtcs::ResolveNetSyncTargetsFromText(synth.data(), synth.size(), kVA, nt, &diag),
+                    "synthetic 4x 0xE9 net sync AOB must succeed");
+        EXPECT_TRUE(nt.net_sync_targets_resolved && nt.handle_net_message_already_hooked &&
+                    nt.net_session_dtor_already_hooked && nt.net_session_leave_already_hooked &&
+                    nt.net_peer_drop_already_hooked, "4x 0xE9 flags must all be true");
+
+        // Corrupt byte [5] of net_session_dtor -> must reject
+        synth[0x305] ^= 0xFFu;
+        EXPECT_TRUE(!dtcs::ResolveNetSyncTargetsFromText(synth.data(), synth.size(), kVA, nt, &diag),
+                    "corrupted net_session_dtor[5] must reject");
+    }
+
+    std::printf("PASS: Test 9 (v1.2.0 0x7D skin sync codec + CRC32 + remote skin resolution + 4/4 0xE9 net sync AOB)\n");
     return true;
 }
 
@@ -1554,6 +1772,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     Test7_V111AdaptiveWardrobeLayoutAndScaling();
     Test8_CoopOutfitResolutionAndPatch();
+    Test9_CoopSkinSyncCodecAndNetAob();
 
     if (g_failures > 0) {
         std::fprintf(stderr, "\nTOTAL FAILURES: %d\n", g_failures);

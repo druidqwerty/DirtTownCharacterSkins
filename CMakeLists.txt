@@ -33,6 +33,7 @@ add_library(dxgi SHARED
     src/logger.cpp
     src/aob.cpp
     src/skins_catalog.cpp
+    src/skin_sync.cpp
     src/config.cpp
     src/wardrobe_ui.cpp
     src/hooks.cpp
@@ -63,6 +64,7 @@ add_executable(test_character_skins
     src/logger.cpp
     src/aob.cpp
     src/skins_catalog.cpp
+    src/skin_sync.cpp
     src/config.cpp
     src/wardrobe_ui.cpp
 )

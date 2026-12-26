@@ -142,9 +142,48 @@ bool ReadU32LE(const uint8_t* buf, size_t bufSize, size_t offset, uint32_t& outV
 void ClearCoopTargets(ResolvedTargets& res) {
     res.inlined_outfit_patch = 0;
     res.game_local_player_id_off = 0;
-    res.game_is_net_client_off = 0;
+    res.game_in_multiplayer_off = 0;
+    res.game_is_net_host_off = 0;
     res.game_num_alt_outfits_off = 0;
+    res.net_session_local_player_id_off = 0;
+    res.net_session_is_host_off = 0;
     res.coop_targets_resolved = false;
+}
+
+void ClearNetSyncTargets(ResolvedTargets& res) {
+    res.handle_net_message = 0;
+    res.handle_net_message_already_hooked = false;
+    res.net_session_dtor = 0;
+    res.net_session_dtor_already_hooked = false;
+    res.net_session_leave = 0;
+    res.net_session_leave_already_hooked = false;
+    res.net_peer_drop = 0;
+    res.net_peer_drop_already_hooked = false;
+    res.net_session_peers_data_off = 0;
+    res.net_sync_targets_resolved = false;
+}
+
+bool MatchPrologueOrE9(
+    const uint8_t* buf,
+    size_t bufSize,
+    size_t prologueOff,
+    const uint8_t* expected,
+    size_t expectedLen,
+    bool& outAlreadyHooked
+) {
+    outAlreadyHooked = false;
+    if (expectedLen <= 5 || prologueOff > bufSize || expectedLen > bufSize - prologueOff) {
+        return false;
+    }
+    if (MatchBytes(buf, bufSize, prologueOff, expected, expectedLen)) {
+        return true;
+    }
+    if (buf[prologueOff] == 0xE9u &&
+        MatchBytes(buf, bufSize, prologueOff + 5, expected + 5, expectedLen - 5)) {
+        outAlreadyHooked = true;
+        return true;
+    }
+    return false;
 }
 
 bool DecodeRipRelative(
@@ -472,12 +511,33 @@ bool ResolveCoreTargetsFromText(
 
     // Opportunistic dynamic resolution of co-op avatar targets (gracefully skipped if absent
     // in synthetic minimal core-only images; required & asserted against live dirttown.exe):
+    //   - kPatCoopRoleJoin (RVA 0x0bc1d40):
+    //       +0x0D (uint32_t): NetSession + local_player_id_off (0x00a8)
+    //       +0x16 (uint32_t): Game + local_player_id_off       (0x11b34)
+    //       +0x21 (uint32_t): Game + in_multiplayer_off        (0x121e0)
+    //       +0x29 (uint32_t): NetSession + is_host_off         (0x1bbc)
+    //       +0x2F (uint32_t): Game + is_net_host_off           (0x11a60)
     //   - kPatCoopPlayerSlot (RVA 0x0e06095):
-    //       +0x0D (uint32_t): Game + local_player_id_off (0x11b34)
-    //       +0x2A (uint32_t): Game + is_net_client_off   (0x121e2)
+    //       +0x0D (uint32_t): Game + local_player_id_off       (0x11b34, independent cross-check!)
     //   - Independent dual cross-check of Game + num_alt_outfits_off (0x11418) via:
     //       1) emit_garments + 0x26 (`jne rel32` -> `jle <xor r14d, r14d>; mov r9, [rdi + off]; test r9, r9`)
     //       2) g_local_outfit.ref2 + 0x09 (`jne rel32` -> `jle rel32; mov rcx, [rsi + off]; test rcx, rcx`)
+    static constexpr int16_t kPatCoopRoleJoin[] = {
+        0x48, 0x89, 0xF2, 0x48, 0x89, 0xD9, 0xE8, W, W, W, W,
+        0x8B, 0x83, W, W, W, W,
+        0x48, 0x89, 0xF1,
+        0x89, 0x86, W, W, W, W,
+        0xE8, W, W, W, W,
+        0xC6, 0x86, W, W, W, W, 0x01,
+        0x0F, 0xB6, 0x83, W, W, W, W,
+        0x88, 0x86, W, W, W, W
+    };
+    constexpr size_t kRoleJoinNetLocalPlayerOff  = 0x0D;
+    constexpr size_t kRoleJoinGameLocalPlayerOff = 0x16;
+    constexpr size_t kRoleJoinGameInMpOff        = 0x21;
+    constexpr size_t kRoleJoinNetIsHostOff       = 0x29;
+    constexpr size_t kRoleJoinGameIsNetHostOff   = 0x2F;
+
     static constexpr int16_t kPatCoopPlayerSlot[] = {
         0x48, 0x8B, 0x86, W, W, W, W,
         0x46, 0x8B, 0x04, 0xA8,
@@ -490,7 +550,6 @@ bool ResolveCoreTargetsFromText(
         0x80, 0xBE, W, W, W, W, 0x00
     };
     constexpr size_t kCoopSlotLocalPlayerOff = 0x0D;
-    constexpr size_t kCoopSlotIsNetClientOff = 0x2A;
     constexpr size_t kEmitGarmentsJneOff = 0x26;
     constexpr size_t kOutfitRef2JneOff = 0x09;
     static constexpr uint8_t kExpectedJneNear[2] = { 0x0F, 0x85 };
@@ -501,13 +560,19 @@ bool ResolveCoreTargetsFromText(
     static constexpr uint8_t kExpectedMovRcxRsi[3] = { 0x48, 0x8B, 0x8E };
     static constexpr uint8_t kExpectedTestRcx[3]   = { 0x48, 0x85, 0xC9 };
 
+    size_t coopRoleOff = 0;
     size_t coopSlotOff = 0;
     std::string coopDiag;
     if (outfitRef2Off + kInlinedOutfitPatchBytes <= textSize &&
         VerifyInlinedOutfitOriginalBytes(textBytes + outfitRef2Off) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatCoopRoleJoin, "coop_role_join", coopRoleOff, &coopDiag) &&
         FindUniqueInRange(textBytes, textSize, 0, textSize, kPatCoopPlayerSlot, "coop_player_slot", coopSlotOff, &coopDiag)) {
-        uint32_t localPlayerOff = 0;
-        uint32_t isNetClientOff = 0;
+        uint32_t netLocalPlayerOff = 0;
+        uint32_t localPlayerOff1 = 0;
+        uint32_t localPlayerOff2 = 0;
+        uint32_t inMultiplayerOff = 0;
+        uint32_t netIsHostOff = 0;
+        uint32_t isNetHostOff = 0;
         uintptr_t emitAltVA = 0;
         uintptr_t ref2AltVA = 0;
         size_t emitAltOff = 0;
@@ -516,8 +581,12 @@ bool ResolveCoreTargetsFromText(
         uint32_t numAltOff2 = 0;
 
         bool coopOk =
-            ReadU32LE(textBytes, textSize, coopSlotOff + kCoopSlotLocalPlayerOff, localPlayerOff) &&
-            ReadU32LE(textBytes, textSize, coopSlotOff + kCoopSlotIsNetClientOff, isNetClientOff) &&
+            ReadU32LE(textBytes, textSize, coopRoleOff + kRoleJoinNetLocalPlayerOff, netLocalPlayerOff) &&
+            ReadU32LE(textBytes, textSize, coopRoleOff + kRoleJoinGameLocalPlayerOff, localPlayerOff1) &&
+            ReadU32LE(textBytes, textSize, coopRoleOff + kRoleJoinGameInMpOff, inMultiplayerOff) &&
+            ReadU32LE(textBytes, textSize, coopRoleOff + kRoleJoinNetIsHostOff, netIsHostOff) &&
+            ReadU32LE(textBytes, textSize, coopRoleOff + kRoleJoinGameIsNetHostOff, isNetHostOff) &&
+            ReadU32LE(textBytes, textSize, coopSlotOff + kCoopSlotLocalPlayerOff, localPlayerOff2) &&
             MatchBytes(textBytes, textSize, emitGarmentsOff + kEmitGarmentsJneOff, kExpectedJneNear, sizeof(kExpectedJneNear)) &&
             DecodeRipRelative(textBytes, textSize, textVA, emitGarmentsOff + kEmitGarmentsJneOff, 2, 6, emitAltVA) &&
             VAInText(emitAltVA, textVA, textSize, emitAltOff) &&
@@ -547,14 +616,22 @@ bool ResolveCoreTargetsFromText(
             constexpr uint32_t kMaxSaneGameFieldOff = 0x00100000u;
             if (zeroBranchOk &&
                 numAltOff1 != 0 && numAltOff1 == numAltOff2 &&
-                localPlayerOff != 0 && isNetClientOff != 0 &&
-                localPlayerOff < kMaxSaneGameFieldOff &&
-                isNetClientOff < kMaxSaneGameFieldOff &&
-                numAltOff1 < kMaxSaneGameFieldOff) {
+                localPlayerOff1 != 0 && localPlayerOff1 == localPlayerOff2 &&
+                inMultiplayerOff != 0 && isNetHostOff != 0 &&
+                netLocalPlayerOff != 0 && netIsHostOff != 0 &&
+                localPlayerOff1 < kMaxSaneGameFieldOff &&
+                inMultiplayerOff < kMaxSaneGameFieldOff &&
+                isNetHostOff < kMaxSaneGameFieldOff &&
+                numAltOff1 < kMaxSaneGameFieldOff &&
+                netLocalPlayerOff < kMaxSaneGameFieldOff &&
+                netIsHostOff < kMaxSaneGameFieldOff) {
                 out.inlined_outfit_patch = textVA + outfitRef2Off;
-                out.game_local_player_id_off = localPlayerOff;
-                out.game_is_net_client_off = isNetClientOff;
+                out.game_local_player_id_off = localPlayerOff1;
+                out.game_in_multiplayer_off = inMultiplayerOff;
+                out.game_is_net_host_off = isNetHostOff;
                 out.game_num_alt_outfits_off = numAltOff1;
+                out.net_session_local_player_id_off = netLocalPlayerOff;
+                out.net_session_is_host_off = netIsHostOff;
                 out.coop_targets_resolved = true;
             }
         }
@@ -869,6 +946,143 @@ bool ResolveUiTargetsFromText(
     return true;
 }
 
+bool ResolveNetSyncTargetsFromText(
+    const uint8_t* textBytes,
+    size_t textSize,
+    uintptr_t textVA,
+    ResolvedTargets& inOut,
+    std::string* diagOut
+) {
+    ClearNetSyncTargets(inOut);
+    if (!textBytes || textSize == 0) {
+        SetDiag(diagOut, "empty .text buffer for net sync targets");
+        return false;
+    }
+
+    // 1. handle_net_message (RVA 0x0bca8f0): body anchor at +0x6D, 19B prologue accepts 0xE9
+    static constexpr int16_t kPatHandleNetMessageBody[] = {
+        0x49, 0x89, 0xCE, 0x48, 0x89, 0xD3, 0x4C, 0x89,
+        0xC5, 0x4D, 0x89, 0xCC, 0x48, 0x8D, 0xB4, 0x24,
+        0x5F, 0x0A, 0x00, 0x00, 0x48, 0x83, 0xE6, 0xE0,
+        0x49, 0x83, 0x79, 0x08, 0x00
+    };
+    static constexpr uint8_t kExpectedHandleNetMessagePrologue[19] = {
+        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+        0x55, 0x57, 0x56, 0x53, 0x48, 0x81, 0xEC, 0x18,
+        0x0B, 0x00, 0x00
+    };
+    constexpr size_t kHandleNetMessageBodyOff = 0x6D;
+
+    // 2. net_session_dtor (RVA 0x0baad50): body anchor at +0x0A, 10B prologue accepts 0xE9
+    static constexpr int16_t kPatNetSessionDtorBody[] = {
+        0x48, 0x83, 0xEC, 0x20,
+        0x48, 0x8B, 0x1D, W, W, W, W,
+        0x48, 0x89, 0xCF, 0x48, 0x85, 0xDB, 0x74, 0x2D
+    };
+    static constexpr uint8_t kExpectedNetSessionDtorPrologue[10] = {
+        0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x55, 0x57, 0x56, 0x53
+    };
+    constexpr size_t kNetSessionDtorBodyOff = 0x0A;
+
+    // 3. net_session_leave (RVA 0x0b96140): body anchor at +0x0E, 14B prologue accepts 0xE9
+    static constexpr int16_t kPatNetSessionLeaveBody[] = {
+        0xC5, 0xF8, 0x11, 0x74, 0x24, 0x40,
+        0xC5, 0xF8, 0x11, 0x7C, 0x24, 0x50,
+        0xC5, 0x78, 0x11, 0x44, 0x24, 0x60,
+        0xC4, 0x41, 0x39, 0xEF, 0xC0
+    };
+    static constexpr uint8_t kExpectedNetSessionLeavePrologue[14] = {
+        0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x55, 0x57,
+        0x56, 0x53, 0x48, 0x83, 0xEC, 0x70
+    };
+    constexpr size_t kNetSessionLeaveBodyOff = 0x0E;
+
+    // 4. net_peer_drop (RVA 0x0bc3de0): body anchor at +0x13, 19B prologue accepts 0xE9
+    //    Also decodes NetSession->peers.data offset (0x1460) from `48 8B 81 <u32>` at body+0x19!
+    static constexpr int16_t kPatNetPeerDropBody[] = {
+        0xC5, 0xF8, 0x11, 0xB4, 0x24, 0xA0, 0x00, 0x00, 0x00,
+        0xC5, 0xF8, 0x11, 0xBC, 0x24, 0xB0, 0x00, 0x00, 0x00,
+        0x48, 0x8D, 0x3D, W, W, W, W,
+        0x48, 0x8B, 0x81, W, W, W, W,
+        0x4E, 0x8B, 0x24, 0xC0,
+        0x49, 0x89, 0xCD,
+        0x49, 0x8B, 0x0C, 0x24
+    };
+    static constexpr uint8_t kExpectedNetPeerDropPrologue[19] = {
+        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+        0x55, 0x57, 0x56, 0x53,
+        0x48, 0x81, 0xEC, 0xC8, 0x00, 0x00, 0x00
+    };
+    constexpr size_t kNetPeerDropBodyOff = 0x13;
+    constexpr size_t kNetPeerDropPeersDispInBody = 0x1C; // 18 + 7 + 3 = 28 = 0x1C
+
+    size_t hnmBodyOff = 0;
+    size_t dtorBodyOff = 0;
+    size_t leaveBodyOff = 0;
+    size_t dropBodyOff = 0;
+
+    if (!FindUniqueInRange(textBytes, textSize, 0, textSize, kPatHandleNetMessageBody, "handle_net_message.body", hnmBodyOff, diagOut) ||
+        !FindUniqueInRange(textBytes, textSize, 0, textSize, kPatNetSessionDtorBody, "net_session_dtor.body", dtorBodyOff, diagOut) ||
+        !FindUniqueInRange(textBytes, textSize, 0, textSize, kPatNetSessionLeaveBody, "net_session_leave.body", leaveBodyOff, diagOut) ||
+        !FindUniqueInRange(textBytes, textSize, 0, textSize, kPatNetPeerDropBody, "net_peer_drop.body", dropBodyOff, diagOut)) {
+        return false;
+    }
+
+    if (hnmBodyOff < kHandleNetMessageBodyOff ||
+        dtorBodyOff < kNetSessionDtorBodyOff ||
+        leaveBodyOff < kNetSessionLeaveBodyOff ||
+        dropBodyOff < kNetPeerDropBodyOff) {
+        SetDiag(diagOut, "net sync body anchor too close to .text start");
+        return false;
+    }
+
+    const size_t hnmPrologueOff = hnmBodyOff - kHandleNetMessageBodyOff;
+    const size_t dtorPrologueOff = dtorBodyOff - kNetSessionDtorBodyOff;
+    const size_t leavePrologueOff = leaveBodyOff - kNetSessionLeaveBodyOff;
+    const size_t dropPrologueOff = dropBodyOff - kNetPeerDropBodyOff;
+
+    bool hnmHooked = false;
+    bool dtorHooked = false;
+    bool leaveHooked = false;
+    bool dropHooked = false;
+
+    if (!MatchPrologueOrE9(textBytes, textSize, hnmPrologueOff, kExpectedHandleNetMessagePrologue, sizeof(kExpectedHandleNetMessagePrologue), hnmHooked)) {
+        SetDiag(diagOut, "handle_net_message prologue mismatch");
+        return false;
+    }
+    if (!MatchPrologueOrE9(textBytes, textSize, dtorPrologueOff, kExpectedNetSessionDtorPrologue, sizeof(kExpectedNetSessionDtorPrologue), dtorHooked)) {
+        SetDiag(diagOut, "net_session_dtor prologue mismatch");
+        return false;
+    }
+    if (!MatchPrologueOrE9(textBytes, textSize, leavePrologueOff, kExpectedNetSessionLeavePrologue, sizeof(kExpectedNetSessionLeavePrologue), leaveHooked)) {
+        SetDiag(diagOut, "net_session_leave prologue mismatch");
+        return false;
+    }
+    if (!MatchPrologueOrE9(textBytes, textSize, dropPrologueOff, kExpectedNetPeerDropPrologue, sizeof(kExpectedNetPeerDropPrologue), dropHooked)) {
+        SetDiag(diagOut, "net_peer_drop prologue mismatch");
+        return false;
+    }
+
+    uint32_t peersDataOff = 0;
+    if (!ReadU32LE(textBytes, textSize, dropBodyOff + kNetPeerDropPeersDispInBody, peersDataOff) ||
+        peersDataOff == 0 || peersDataOff >= 0x00100000u) {
+        SetDiag(diagOut, "net_peer_drop: failed to decode NetSession->peers.data offset");
+        return false;
+    }
+
+    inOut.handle_net_message = textVA + hnmPrologueOff;
+    inOut.handle_net_message_already_hooked = hnmHooked;
+    inOut.net_session_dtor = textVA + dtorPrologueOff;
+    inOut.net_session_dtor_already_hooked = dtorHooked;
+    inOut.net_session_leave = textVA + leavePrologueOff;
+    inOut.net_session_leave_already_hooked = leaveHooked;
+    inOut.net_peer_drop = textVA + dropPrologueOff;
+    inOut.net_peer_drop_already_hooked = dropHooked;
+    inOut.net_session_peers_data_off = peersDataOff;
+    inOut.net_sync_targets_resolved = true;
+    return true;
+}
+
 bool ResolveTargetsFromText(
     const uint8_t* textBytes,
     size_t textSize,
@@ -881,6 +1095,8 @@ bool ResolveTargetsFromText(
     }
     std::string uiDiag;
     (void)ResolveUiTargetsFromText(textBytes, textSize, textVA, out, &uiDiag);
+    std::string netDiag;
+    (void)ResolveNetSyncTargetsFromText(textBytes, textSize, textVA, out, &netDiag);
     return true;
 }
 
@@ -944,6 +1160,24 @@ bool ResolveUiTargetsFromModule(
     return ResolveUiTargetsFromText(view.bytes, view.size, view.va, inOut, diagOut);
 }
 
+bool ResolveNetSyncTargetsFromModule(
+    uintptr_t moduleBase,
+    ResolvedTargets& inOut,
+    std::string* diagOut
+) {
+    ClearNetSyncTargets(inOut);
+    if (diagOut) {
+        diagOut->clear();
+    }
+
+    TextSectionView view{};
+    if (!LocateTextSection(moduleBase, view, diagOut)) {
+        return false;
+    }
+
+    return ResolveNetSyncTargetsFromText(view.bytes, view.size, view.va, inOut, diagOut);
+}
+
 bool ResolveTargetsFromModule(
     uintptr_t moduleBase,
     ResolvedTargets& out,
@@ -954,6 +1188,8 @@ bool ResolveTargetsFromModule(
     }
     std::string uiDiag;
     (void)ResolveUiTargetsFromModule(moduleBase, out, &uiDiag);
+    std::string netDiag;
+    (void)ResolveNetSyncTargetsFromModule(moduleBase, out, &netDiag);
     return true;
 }
 

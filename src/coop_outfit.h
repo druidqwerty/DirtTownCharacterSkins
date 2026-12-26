@@ -10,45 +10,55 @@ namespace dtcs {
 // Snapshot of the live Game struct fields controlling co-op avatar outfit assignment
 // (resolved dynamically via AOB in aob.cpp, zero hardcoded offsets):
 //   - Game + game_local_player_id_off  (int32_t):  0 = host/solo/menu, >= 1 = co-op guest slot
-//   - Game + game_is_net_client_off    (uint8_t):  0 = host/solo/menu, != 0 = co-op guest
+//   - Game + game_in_multiplayer_off   (uint8_t):  0 = solo/menu, 1 = active multiplayer session (host OR guest)
+//   - Game + game_is_net_host_off      (uint8_t):  1 = co-op host, 0 = co-op guest (or solo)
 //   - Game + game_num_alt_outfits_off  (uint64_t): count of [[figure.outfit]] entries loaded from avatar.toml
 struct CoopGameSnapshot {
     bool    valid = false;
-    bool    is_net_client = false;
+    bool    in_multiplayer = false;
+    bool    is_net_host = false;
     int32_t local_player_id = 0;
     int32_t num_alt_outfits = 0;
 };
 
+// Returns true when this machine is a co-op guest (client joined to a remote host).
+// Uses both (in_multiplayer && !is_net_host) AND local_player_id > 0 as defense-in-depth.
+inline bool IsCoopGuest(const CoopGameSnapshot& snap) {
+    if (!snap.valid) {
+        return false;
+    }
+    return (snap.in_multiplayer && !snap.is_net_host) || (snap.local_player_id > 0);
+}
+
 // Resolves the exact outfit index (0 = vanilla base, 1..num_alt_outfits = [[figure.outfit]] entry)
 // to render for a given walker/player slot on THIS machine's screen.
 //
-// In vanilla Dirt Town:
-//   - slot == 0 reads g_local_outfit (always the Host in co-op, or the solo player)
-//   - slot > 0  computes ((slot - 1) % num_alt_outfits) + 1 (ignoring g_local_outfit)
-//
-// This helper applies the local player's Wardrobe selection strictly to THIS machine's own
-// slot (local_player_id when is_net_client != 0, or slot 0 when solo/host/menu), leaving the
-// host (slot 0 on a guest screen) on vanilla outfit 0 and all other remote peers on their
-// vanilla deterministic slot outfits.
+// Priority order:
+//   1. Local player's own slot (`localSlot`): ALWAYS uses `activeOutfitIndex` immediately.
+//   2. Remote peer slot with a synced skin from 0x7D (`syncedRemoteOutfit >= 0`): uses `syncedRemoteOutfit`.
+//   3. Unsynced Host slot (`slot == 0` on a guest screen): vanilla outfit `0`.
+//   4. Unsynced remote guest slot (`slot > 0`): vanilla deterministic `((slot - 1) % engineAltCount) + 1`.
 inline int32_t ResolveOutfitForSlot(
     int32_t slot,
     int32_t activeOutfitIndex,
     int32_t totalOutfits,
-    const CoopGameSnapshot& snap
+    const CoopGameSnapshot& snap,
+    int32_t syncedRemoteOutfit = -1
 ) {
     const int32_t safeTotal = (std::max)(1, totalOutfits);
     const int32_t engineAltCount = snap.valid
         ? (std::max)(0, snap.num_alt_outfits)
         : (safeTotal - 1);
     const int32_t maxOutfit = (std::min)(safeTotal - 1, engineAltCount);
-    const int32_t safeActive = std::clamp(activeOutfitIndex, 0, (std::max)(0, maxOutfit));
+    const int32_t safeMax = (std::max)(0, maxOutfit);
+    const int32_t safeActive = std::clamp(activeOutfitIndex, 0, safeMax);
 
     if (slot < 0) {
         return 0;
     }
 
     int32_t localSlot = 0;
-    if (snap.valid && snap.is_net_client) {
+    if (IsCoopGuest(snap)) {
         // Co-op guest: never claim slot 0 (Host). If local_player_id has not been assigned yet
         // (<= 0 during initial handshake), return -1 so no remote slot is overwritten.
         localSlot = (snap.local_player_id > 0) ? snap.local_player_id : -1;
@@ -58,8 +68,13 @@ inline int32_t ResolveOutfitForSlot(
         return safeActive;
     }
 
+    // Remote peer synced via 0x7D co-op skin protocol (only active during multiplayer!).
+    if (syncedRemoteOutfit >= 0) {
+        return std::clamp(syncedRemoteOutfit, 0, safeMax);
+    }
+
     if (slot == 0) {
-        // Host seen from a guest's screen keeps vanilla outfit 0.
+        // Unsynced Host seen from a guest's screen keeps vanilla outfit 0.
         return 0;
     }
 
@@ -70,21 +85,24 @@ inline int32_t ResolveOutfitForSlot(
 }
 
 // Value to synchronize into dirttown.exe's global g_local_outfit variable.
-// On a co-op guest PC, keeping g_local_outfit == 0 guarantees no unhooked/auxiliary reader
-// can ever apply the guest's Wardrobe pick onto the host's (slot 0) avatar.
+// On a co-op guest PC, slot 0 is the HOST: keep g_local_outfit equal to Host's synced outfit
+// (or 0 if Host is unsynced) so no auxiliary reader can apply the guest's pick onto the Host.
 inline int32_t ComputeLocalGlobalOutfitValue(
     int32_t activeOutfitIndex,
     int32_t totalOutfits,
-    const CoopGameSnapshot& snap
+    const CoopGameSnapshot& snap,
+    int32_t syncedHostOutfit = -1
 ) {
-    if (snap.valid && snap.is_net_client) {
-        return 0;
-    }
     const int32_t safeTotal = (std::max)(1, totalOutfits);
     const int32_t maxOutfit = snap.valid
         ? (std::min)(safeTotal - 1, (std::max)(0, snap.num_alt_outfits))
         : (safeTotal - 1);
-    return std::clamp(activeOutfitIndex, 0, (std::max)(0, maxOutfit));
+    const int32_t safeMax = (std::max)(0, maxOutfit);
+
+    if (IsCoopGuest(snap)) {
+        return (syncedHostOutfit >= 0) ? std::clamp(syncedHostOutfit, 0, safeMax) : 0;
+    }
+    return std::clamp(activeOutfitIndex, 0, safeMax);
 }
 
 // Maps a desired outfit index (0..engineNumAltOutfits) to the r8d argument expected by

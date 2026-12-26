@@ -6,6 +6,26 @@
 
 ---
 
+## v1.2.0 — 2026-12-27 (Full Bidirectional Co-op Skin Sync `0x7D` + Fix Guest Role Detection `Game+0x121e0/0x11a60`)
+
+### Summary
+- **Root causes fixed (verified via live `dirttown.exe` `staging4 0.2.0` disassembly):**
+  1. **Guest role flag bug in `v1.1.2`:** `Game+0x121e2` is `is_playing_take` (replay playback, always `0` in co-op), NOT `is_net_client`. In real co-op (`RVA 0x00bc1d40`, executed for both Host and Guest via `0x00bc1b57`), the engine writes `Game+0x11b34` (`int32_t local_player_id`, `0` = Host/Solo, `>= 1` = Guest), `Game+0x121e0` (`uint8_t in_multiplayer = 1`, cleared at `0x00f2b96d`), and `Game+0x11a60` (`uint8_t is_net_host` from `NetSession+0x1BBC`, `1` = Host, `0` = Guest, cleared at `0x00f2b278`).
+  2. **Missing co-op network skin synchronization:** Vanilla Dirt Town never transmits chosen outfits over SteamLink, so hosts and guests could never see each other's custom skins or live switches from `F8`.
+- **Implementation (`src/skin_sync.{h,cpp}`, `src/coop_outfit.h`, `src/aob.{h,cpp}`, `src/hooks.cpp`, `CMakeLists.txt`, `tests/test_character_skins.cpp`):**
+  - Replaced `Game+0x121e2` with `kPatCoopRoleJoin` (`RVA 0x00bc1d40`), dynamically decoding all 5 co-op fields (`Game+local_player_id`, `Game+in_multiplayer`, `Game+is_net_host`, `NetSession+local_player_id`, `NetSession+is_host`) with dual cross-check on `Game+local_player_id` (`kPatCoopPlayerSlot` + `kPatCoopRoleJoin`). `IsCoopGuest()` now checks `snap.valid && snap.in_multiplayer && !snap.is_net_host && snap.local_player_id > 0`.
+  - Added dedicated reliable SteamLink channel `0` opcode **`0x7D`** (`DTSK` v1 + IEEE 802.3 CRC32; disjoint from vanilla `0x00..0x3A` and `Mod Economy` `0x7E`/`0x7F`; vanilla hosts cleanly ignore `0x7D` at `0x00bd0f04 -> 0x00bca97c` with zero disconnect):
+    - **Guest → Host (`ClientAnnounce` `kind=1`):** auto-announced on the first Host frame (with 1 s HUD fallback retry) and immediately on every `F8` skin switch.
+    - **Host → Modded Guests (`HostSnapshot` `kind=2`):** deterministic ascending slot snapshot `[slot 0 = host skin_id, modded peer slots...]` sent **only to modded guests** that announced `0x7D` (zero `0x7D` traffic ever sent to vanilla guests!), broadcast on join, on any Host or Guest `F8` switch, and on peer drop.
+    - **Per-slot lock-free render table (`SyncedSlotTable`):** `Hook_emit_garments` and `dtcs_resolve_inlined_outfit` render Host's and all remote modded guests' chosen skins live on foot, in cabs/vehicles, and operating machinery; `ComputeLocalGlobalOutfitValue` keeps `g_local_outfit` synced with Host's `slot 0` skin on guest PCs.
+    - **Full session lifecycle & `VERSION.dll` coexistence:** 4 `0xE9`-tolerant network hooks (`HandleNetMessage`, `net_session_dtor`, `net_session_leave`, `net_peer_drop` with dynamic `NetSession+peers.data` decode) chaining cleanly over `VERSION.dll` (`Mod Economy`, all 6 shared hooks `0xE9`-tolerant) and `WINMM.dll` (`Dirt Town Radio`), atomic session switch cleanup, and `0x0F Bye` latch preventing trailing queued frames from re-arming client announces.
+  - Bumped `kModVersion` to `"1.2.0"` (`src/hooks.cpp`); assets (`120` `.skin`, `320` PNG, `skins.toml`) unchanged.
+- **Verification (`v1.2.0`):**
+  - Independent read-only Critic (`critic-sync-v120`, `gemini-4-neon / xhigh`, verified against `dirttown.exe`, `dirttown-mod-economy`, `dirttown-radio`, `dirttown-fast-load`) → **`VERDICT: PASS`** (`0 BLOCKER, 0 MAJOR`; all 4 MINOR polish items applied and re-verified).
+  - MSVC x64 Release (`/MT /W4 /WX /Brepro`, 0 warnings), **`9/9` tests PASS** + `ctest 1/1` (live `dirttown.exe` **7 core + 7 co-op + 19 UI + 4 net-sync AOBs** + 6× `0xE9` trampoline chaining + `--skip-game-exe` CI mode, strictly `KERNEL32.dll`-only + 20/20 dynamic MASM trampolines + LIVE `CreateDXGIFactory1/2`, including `Test 9` IEEE CRC32, `ClientAnnounce`/`HostSnapshot` round-trip, tamper/truncation rejection, and 4/4 `0xE9` net sync AOBs).
+
+---
+
 ## v1.1.2 — 2026-12-27 (Co-op Hotfix: Guest Skin Selection Now Applies Strictly to Local Guest Instead of Host)
 
 ### Summary
