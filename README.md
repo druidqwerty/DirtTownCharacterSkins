@@ -4,7 +4,7 @@ Free and open source. The code is written by an AI; the direction, the testing a
 
 # Dirt Town: Character Skins Pack (40 Outfits)
 
-**v1.1.1 · Dirt Town (`AppID 5275590`, `staging4`) · 40 3D Crew Outfits + Adaptive HiDPI `F8` Wardrobe** — [Русский](#русский)
+**v1.1.2 · Dirt Town (`AppID 5275590`, `staging4`) · 40 3D Crew Outfits + Adaptive HiDPI `F8` Wardrobe + Co-op Guest Fix** — [Русский](#русский)
 
 ![Character Outfits Preview 1-20](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/bdc38961f5c4d8941f4655d26c9ce4ac27385129/docs/preview_grid.png)
 ![Character Outfits Preview 21-40](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/bdc38961f5c4d8941f4655d26c9ce4ac27385129/docs/preview_grid_2.png)
@@ -71,11 +71,11 @@ Free and open source. The code is written by an AI; the direction, the testing a
 - **Recommended (1-click):** Download the plain-text **[`DirtTownModInstaller.bat`](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — verifies SHA-256 hashes, checks `staging4`, backs up saves automatically, and installs/updates in one click.
 - **Manual (GitHub Releases):**
   1. Switch **Dirt Town** to **`staging4`** in Steam.
-  2. Download `DirtTownCharacterSkins-v1.1.1-win64.zip` from **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** and copy **`dxgi.dll`** and the **`character_skins/`** folder next to **`dirttown.exe`**. *(Per Dirt Town Steam Workshop rules, `.dll` files are hosted on GitHub Releases rather than the Workshop.)*
+  2. Download `DirtTownCharacterSkins-v1.1.2-win64.zip` from **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** and copy **`dxgi.dll`** and the **`character_skins/`** folder next to **`dirttown.exe`**. *(Per Dirt Town Steam Workshop rules, `.dll` files are hosted on GitHub Releases rather than the Workshop.)*
   3. Launch the game and press **`F8`** to open the Wardrobe.
 
 ### Co-op Note & Uninstall
-- **Co-op:** Safe to join vanilla hosts (`data.pack` is never modified). Custom 3D outfits are visual client-side assets; friends need this mod installed as well to see custom skins on other players.
+- **Co-op:** Safe to join vanilla hosts (`data.pack` is never modified). As of **`v1.1.2`**, both the host and co-op guests change **their own** avatar strictly when picking a skin in `F8` (fixed a bug where guests changed the host's avatar on their screen instead of their own). Outfits are currently client-side visuals.
 - **Uninstall:** Delete `dxgi.dll`, the `character_skins/` folder, and optionally `character_skins_config.toml` from the game folder.
 
 ### Security & Transparency
@@ -118,7 +118,7 @@ Copyright (c) 2026 druidqwerty. MIT License.
 - **Рекомендуемый способ (в 1 клик):** скачайте текстовый **[`DirtTownModInstaller.bat`](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — автоматическая проверка `staging4` и SHA-256, бэкап сейвов и безопасная установка/обновление.
 - **Вручную (GitHub Releases):**
   1. Переключите **Dirt Town** на ветку **`staging4`** в Steam.
-  2. Скачайте `DirtTownCharacterSkins-v1.1.1-win64.zip` из **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** и скопируйте **`dxgi.dll`** и папку **`character_skins/`** рядом с **`dirttown.exe`**. *(По правилам Мастерской Steam для Dirt Town файлы `.dll` размещаются на GitHub, а не в Workshop.)*
+  2. Скачайте `DirtTownCharacterSkins-v1.1.2-win64.zip` из **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** и скопируйте **`dxgi.dll`** и папку **`character_skins/`** рядом с **`dirttown.exe`**. *(По правилам Мастерской Steam для Dirt Town файлы `.dll` размещаются на GitHub, а не в Workshop.)*
   3. Запустите игру и нажмите **`F8`**, чтобы открыть Гардероб.
 
 ### Безопасность и прозрачность

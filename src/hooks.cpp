@@ -1,6 +1,7 @@
 #include "hooks.h"
 #include "aob.h"
 #include "config.h"
+#include "coop_outfit.h"
 #include "logger.h"
 #include "skins_catalog.h"
 #include "wardrobe_ui.h"
@@ -25,10 +26,13 @@
 #include <string_view>
 #include <unordered_set>
 
+extern "C" void dtcs_inlined_outfit_stub();
+extern "C" int32_t __fastcall dtcs_resolve_inlined_outfit(const void* game, int32_t walkerIdx);
+
 namespace dtcs::hooks {
 namespace {
 
-constexpr char kModVersion[] = "1.1.1";
+constexpr char kModVersion[] = "1.1.2";
 constexpr uint64_t kMaxVirtualAssetBytes = 64ull * 1024ull * 1024ull;
 
 // Verified Dear ImGui 1.92.9 ImGuiIO byte offsets in dirttown.exe (staging4 0.2.0):
@@ -111,9 +115,11 @@ std::atomic<bool> g_stopping{false};
 std::atomic<bool> g_mhInitialized{false};
 std::atomic<bool> g_coreInstalled{false};
 std::atomic<bool> g_uiInstalled{false};
+std::atomic<bool> g_inlinedPatchActive{false};
 std::atomic<bool> g_avatarInjected{false};
 std::atomic<int>  g_activeOutfitIndex{0};
 std::atomic<int>  g_totalOutfits{kVanillaOutfitCount};
+uint8_t g_inlinedOutfitOrigBytes[kInlinedOutfitPatchBytes]{};
 
 // Render-thread-only UI & keyboard state
 struct NavKeyState {
@@ -131,6 +137,8 @@ bool g_startupToastShown = false;
 bool g_toggleKeyWasDown = false;
 bool g_wasPanelOpenLastFrame = false;
 int  g_closeInputSuppressFrames = 0;
+int  g_lastLoggedCoopRole = -1;
+int32_t g_lastLoggedLocalPlayerId = -1;
 NavKeyState g_navKeys{};
 bool g_user32Resolved = false;
 FnGetAsyncKeyState         g_pGetAsyncKeyState         = nullptr;
@@ -265,6 +273,93 @@ void WriteLocalOutfitAtomic(int desiredIndex) {
     const int clamped = std::clamp(desiredIndex, 0, (std::max)(1, maxOutfits) - 1);
     auto* ptr = reinterpret_cast<volatile LONG*>(g_targets.g_local_outfit);
     InterlockedExchange(ptr, static_cast<LONG>(clamped));
+}
+
+CoopGameSnapshot ReadCoopGameSnapshot(const void* game) {
+    CoopGameSnapshot snap{};
+    if (!game || !g_targets.coop_targets_resolved) {
+        return snap;
+    }
+    const auto* base = static_cast<const uint8_t*>(game);
+    int32_t localPlayerId = 0;
+    uint8_t isNetClient = 0;
+    uint64_t numAltRaw = 0;
+    std::memcpy(&localPlayerId, base + g_targets.game_local_player_id_off, sizeof(localPlayerId));
+    std::memcpy(&isNetClient, base + g_targets.game_is_net_client_off, sizeof(isNetClient));
+    std::memcpy(&numAltRaw, base + g_targets.game_num_alt_outfits_off, sizeof(numAltRaw));
+
+    snap.valid = true;
+    snap.is_net_client = (isNetClient != 0);
+    snap.local_player_id = localPlayerId;
+    if (numAltRaw > 0x00FFFFFFull) {
+        snap.num_alt_outfits = 0x00FFFFFF;
+    } else {
+        snap.num_alt_outfits = static_cast<int32_t>(numAltRaw);
+    }
+    return snap;
+}
+
+int32_t ResolveInlinedOutfitForGame(const void* game, int32_t walkerIdx) {
+    const int activeIdx = g_activeOutfitIndex.load(std::memory_order_acquire);
+    const int totalOutfits = g_avatarInjected.load(std::memory_order_acquire)
+        ? g_totalOutfits.load(std::memory_order_acquire)
+        : kVanillaOutfitCount;
+    const CoopGameSnapshot snap = ReadCoopGameSnapshot(game);
+    return ResolveOutfitForSlot(walkerIdx, activeIdx, totalOutfits, snap);
+}
+
+bool InstallInlinedOutfitPatch() {
+    if (!g_targets.coop_targets_resolved || g_targets.inlined_outfit_patch == 0) {
+        log::Warn("Co-op avatar targets unavailable; co-op guest outfit fix inactive");
+        return false;
+    }
+
+    auto* patchPtr = reinterpret_cast<uint8_t*>(g_targets.inlined_outfit_patch);
+    std::memcpy(g_inlinedOutfitOrigBytes, patchPtr, kInlinedOutfitPatchBytes);
+    if (!VerifyInlinedOutfitOriginalBytes(g_inlinedOutfitOrigBytes)) {
+        log::Warn("Co-op inlined walker outfit bytes did not match expected sequence at RVA=0x%llx; skipping patch",
+                  static_cast<unsigned long long>(g_targets.inlined_outfit_patch - g_moduleBase));
+        return false;
+    }
+
+    uint8_t patchBytes[kInlinedOutfitPatchBytes]{};
+    BuildInlinedOutfitPatch(reinterpret_cast<uintptr_t>(&dtcs_inlined_outfit_stub), patchBytes);
+
+    DWORD oldProt = 0;
+    if (!VirtualProtect(patchPtr, kInlinedOutfitPatchBytes, PAGE_EXECUTE_READWRITE, &oldProt)) {
+        log::Error("VirtualProtect(RWX) failed for co-op inlined outfit patch (err=%lu)", GetLastError());
+        return false;
+    }
+    std::memcpy(patchPtr, patchBytes, kInlinedOutfitPatchBytes);
+    DWORD dummyProt = 0;
+    (void)VirtualProtect(patchPtr, kInlinedOutfitPatchBytes, oldProt, &dummyProt);
+    (void)FlushInstructionCache(GetCurrentProcess(), patchPtr, kInlinedOutfitPatchBytes);
+
+    g_inlinedPatchActive.store(true, std::memory_order_release);
+    log::Info("Co-op inlined walker outfit patch active (RVA=0x%llx, local_player_off=0x%x, "
+              "is_net_client_off=0x%x, num_alt_outfits_off=0x%x)",
+              static_cast<unsigned long long>(g_targets.inlined_outfit_patch - g_moduleBase),
+              g_targets.game_local_player_id_off,
+              g_targets.game_is_net_client_off,
+              g_targets.game_num_alt_outfits_off);
+    return true;
+}
+
+void RestoreInlinedOutfitPatch() {
+    // Only invoked on Shutdown(processTerminating == false); in dirttown.exe the DLL is pinned
+    // via GET_MODULE_HANDLE_EX_FLAG_PIN so live gameplay always exits through processTerminating.
+    if (!g_inlinedPatchActive.exchange(false, std::memory_order_acq_rel) ||
+        g_targets.inlined_outfit_patch == 0) {
+        return;
+    }
+    auto* patchPtr = reinterpret_cast<uint8_t*>(g_targets.inlined_outfit_patch);
+    DWORD oldProt = 0;
+    if (VirtualProtect(patchPtr, kInlinedOutfitPatchBytes, PAGE_EXECUTE_READWRITE, &oldProt)) {
+        std::memcpy(patchPtr, g_inlinedOutfitOrigBytes, kInlinedOutfitPatchBytes);
+        DWORD dummyProt = 0;
+        (void)VirtualProtect(patchPtr, kInlinedOutfitPatchBytes, oldProt, &dummyProt);
+        (void)FlushInstructionCache(GetCurrentProcess(), patchPtr, kInlinedOutfitPatchBytes);
+    }
 }
 
 bool ReadDiskFileBytes(const std::wstring& path, std::string& out) {
@@ -449,10 +544,35 @@ bool __fastcall Hook_read_asset(const LibstdcxxString* path, LibstdcxxString* ou
 }
 
 void __fastcall Hook_emit_garments(uintptr_t a1, uintptr_t a2, uintptr_t a3, uintptr_t a4) {
-    // Re-sync g_local_outfit right before garment emission so lazy cxa_guard init at 0x0e06efc
-    // (on title/backdrop renders before hud_overlay starts) never resets the selected skin to 0.
+    const int activeIdx = g_activeOutfitIndex.load(std::memory_order_acquire);
+    const int totalOutfits = g_avatarInjected.load(std::memory_order_acquire)
+        ? g_totalOutfits.load(std::memory_order_acquire)
+        : kVanillaOutfitCount;
+
+    if (a1 != 0 && g_targets.coop_targets_resolved) {
+        const void* game = *reinterpret_cast<const void* const*>(a1 + 8);
+        const CoopGameSnapshot snap = ReadCoopGameSnapshot(game);
+        if (snap.valid) {
+            const int32_t slot = static_cast<int32_t>(static_cast<uint32_t>(a3));
+            const int32_t targetOutfit = ResolveOutfitForSlot(slot, activeIdx, totalOutfits, snap);
+
+            // Keep g_local_outfit aligned with local role (0 for co-op guest so host slot 0
+            // stays vanilla; activeIdx for host/solo/menu so title backdrop stays synced).
+            WriteLocalOutfitAtomic(ComputeLocalGlobalOutfitValue(activeIdx, totalOutfits, snap));
+
+            const int32_t mappedArg = MapOutfitToEmitGarmentsArg(targetOutfit, snap.num_alt_outfits);
+            if (mappedArg == 0) {
+                WriteLocalOutfitAtomic(targetOutfit);
+            }
+            const uintptr_t mappedA3 = static_cast<uintptr_t>(static_cast<uint32_t>(mappedArg));
+            g_origEmitGarments(a1, a2, mappedA3, a4);
+            return;
+        }
+    }
+
+    // Fallback when co-op targets are unavailable: original behavior.
     if (g_avatarInjected.load(std::memory_order_acquire)) {
-        WriteLocalOutfitAtomic(g_activeOutfitIndex.load(std::memory_order_acquire));
+        WriteLocalOutfitAtomic(activeIdx);
     }
     g_origEmitGarments(a1, a2, a3, a4);
 }
@@ -468,7 +588,9 @@ void OnSelectOutfitFromUi(void* user, int newIndex, bool showToast) {
     const int clamped = std::clamp(newIndex, 0, (std::max)(1, total) - 1);
 
     g_activeOutfitIndex.store(clamped, std::memory_order_release);
-    WriteLocalOutfitAtomic(clamped);
+    void* gamePtr = user ? static_cast<HudCallbackUser*>(user)->game : nullptr;
+    const CoopGameSnapshot coopSnap = ReadCoopGameSnapshot(gamePtr);
+    WriteLocalOutfitAtomic(ComputeLocalGlobalOutfitValue(clamped, total, coopSnap));
 
     Config cfgCopy{};
     {
@@ -526,9 +648,26 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
         return;
     }
 
-    // Keep local outfit synchronized every HUD frame (recovers from world reset at 0x0e06efc).
+    // Keep local outfit synchronized every HUD frame (recovers from world reset at 0x0e06efc
+    // while keeping g_local_outfit == 0 on co-op guest PCs so Host slot 0 is never hijacked).
     const int activeIdx = g_activeOutfitIndex.load(std::memory_order_acquire);
-    WriteLocalOutfitAtomic(activeIdx);
+    const int totalOutfits = g_avatarInjected.load(std::memory_order_acquire)
+        ? g_totalOutfits.load(std::memory_order_acquire)
+        : kVanillaOutfitCount;
+    const CoopGameSnapshot coopSnap = ReadCoopGameSnapshot(game);
+    WriteLocalOutfitAtomic(ComputeLocalGlobalOutfitValue(activeIdx, totalOutfits, coopSnap));
+
+    if (coopSnap.valid) {
+        const int roleFlag = coopSnap.is_net_client ? 1 : 0;
+        if (roleFlag != g_lastLoggedCoopRole || coopSnap.local_player_id != g_lastLoggedLocalPlayerId) {
+            g_lastLoggedCoopRole = roleFlag;
+            g_lastLoggedLocalPlayerId = coopSnap.local_player_id;
+            log::Info("Avatar slot context: role=%s local_player_id=%d num_alt_outfits=%d",
+                      coopSnap.is_net_client ? "coop_guest" : "host_or_solo",
+                      coopSnap.local_player_id,
+                      coopSnap.num_alt_outfits);
+        }
+    }
 
     Config cfgSnap{};
     {
@@ -665,6 +804,11 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
 }
 
 void RunConfigOnlySyncFallbackLoop() {
+    if (g_targets.coop_targets_resolved || g_inlinedPatchActive.load(std::memory_order_acquire)) {
+        log::Warn("Wardrobe UI unavailable; config-only mode active via co-op-aware emit_garments hook (inlined_patch=%s)",
+                  g_inlinedPatchActive.load(std::memory_order_acquire) ? "true" : "false");
+        return;
+    }
     log::Warn("Wardrobe UI unavailable; running config-only g_local_outfit sync fallback");
     while (!g_stopping.load(std::memory_order_acquire)) {
         WriteLocalOutfitAtomic(g_activeOutfitIndex.load(std::memory_order_acquire));
@@ -801,7 +945,9 @@ bool InstallCoreInternal(uintptr_t moduleBase, const std::wstring& dllDir) {
     }
 
     g_coreInstalled.store(true, std::memory_order_release);
-    log::Info("Core asset & outfit hooks active (read_asset + asset_exists + emit_garments)");
+    (void)InstallInlinedOutfitPatch();
+    log::Info("Core asset & outfit hooks active (read_asset + asset_exists + emit_garments, coop_patch=%s)",
+              g_inlinedPatchActive.load(std::memory_order_acquire) ? "true" : "false");
     return true;
 }
 
@@ -952,6 +1098,8 @@ void Shutdown(bool processTerminating) {
         return;
     }
 
+    RestoreInlinedOutfitPatch();
+
     if (g_mhInitialized.exchange(false, std::memory_order_acq_rel)) {
         (void)MH_DisableHook(MH_ALL_HOOKS);
         (void)MH_Uninitialize();
@@ -961,3 +1109,7 @@ void Shutdown(bool processTerminating) {
 }
 
 } // namespace dtcs::hooks
+
+extern "C" int32_t __fastcall dtcs_resolve_inlined_outfit(const void* game, int32_t walkerIdx) {
+    return dtcs::hooks::ResolveInlinedOutfitForGame(game, walkerIdx);
+}

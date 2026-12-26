@@ -16,6 +16,13 @@ struct ResolvedTargets {
     uintptr_t game_operator_delete = 0; // RVA 0x1c97450
     bool core_targets_resolved = false;
 
+    // Co-op avatar targets (4; dynamic AOB + RIP-relative decoding, zero hardcoded offsets)
+    uintptr_t inlined_outfit_patch = 0;     // RVA 0x0e036b5 (35-byte inlined walker outfit selection)
+    uint32_t  game_local_player_id_off = 0; // Game + 0x11b34 (int32_t local_player_id: 0=host/solo, >=1=guest)
+    uint32_t  game_is_net_client_off = 0;   // Game + 0x121e2 (uint8_t is_net_client: 0=host/solo, 1=guest)
+    uint32_t  game_num_alt_outfits_off = 0; // Game + 0x11418 (uint64_t num_alt_outfits from avatar.toml)
+    bool      coop_targets_resolved = false;
+
     // Optional UI targets (19; independent graceful degradation so skins still work via config.toml)
     uintptr_t hud_overlay = 0;                // RVA 0x1323dc0 (accepts original or 0xE9 VERSION.dll hook)
     bool hud_overlay_already_hooked = false;

@@ -1,4 +1,5 @@
 #include "aob.h"
+#include "coop_outfit.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -128,6 +129,22 @@ bool MatchBytes(const uint8_t* buf, size_t bufSize, size_t offset, const uint8_t
         return false;
     }
     return std::memcmp(buf + offset, expected, len) == 0;
+}
+
+bool ReadU32LE(const uint8_t* buf, size_t bufSize, size_t offset, uint32_t& outVal) {
+    if (offset > bufSize || sizeof(uint32_t) > bufSize - offset) {
+        return false;
+    }
+    std::memcpy(&outVal, buf + offset, sizeof(outVal));
+    return true;
+}
+
+void ClearCoopTargets(ResolvedTargets& res) {
+    res.inlined_outfit_patch = 0;
+    res.game_local_player_id_off = 0;
+    res.game_is_net_client_off = 0;
+    res.game_num_alt_outfits_off = 0;
+    res.coop_targets_resolved = false;
 }
 
 bool DecodeRipRelative(
@@ -452,6 +469,97 @@ bool ResolveCoreTargetsFromText(
     out.std_string_dtor = textVA + strDtorOff;
     out.game_operator_delete = opDeleteVA;
     out.core_targets_resolved = true;
+
+    // Opportunistic dynamic resolution of co-op avatar targets (gracefully skipped if absent
+    // in synthetic minimal core-only images; required & asserted against live dirttown.exe):
+    //   - kPatCoopPlayerSlot (RVA 0x0e06095):
+    //       +0x0D (uint32_t): Game + local_player_id_off (0x11b34)
+    //       +0x2A (uint32_t): Game + is_net_client_off   (0x121e2)
+    //   - Independent dual cross-check of Game + num_alt_outfits_off (0x11418) via:
+    //       1) emit_garments + 0x26 (`jne rel32` -> `jle <xor r14d, r14d>; mov r9, [rdi + off]; test r9, r9`)
+    //       2) g_local_outfit.ref2 + 0x09 (`jne rel32` -> `jle rel32; mov rcx, [rsi + off]; test rcx, rcx`)
+    static constexpr int16_t kPatCoopPlayerSlot[] = {
+        0x48, 0x8B, 0x86, W, W, W, W,
+        0x46, 0x8B, 0x04, 0xA8,
+        0x8B, 0x86, W, W, W, W,
+        0x41, 0x39, 0xC0,
+        0x0F, 0x84, W, W, W, W,
+        0x48, 0x8B, 0x86, W, W, W, W,
+        0x42, 0x80, 0x3C, 0x28, 0x00,
+        0x74, W,
+        0x80, 0xBE, W, W, W, W, 0x00
+    };
+    constexpr size_t kCoopSlotLocalPlayerOff = 0x0D;
+    constexpr size_t kCoopSlotIsNetClientOff = 0x2A;
+    constexpr size_t kEmitGarmentsJneOff = 0x26;
+    constexpr size_t kOutfitRef2JneOff = 0x09;
+    static constexpr uint8_t kExpectedJneNear[2] = { 0x0F, 0x85 };
+    static constexpr uint8_t kExpectedJleNear[2] = { 0x0F, 0x8E };
+    static constexpr uint8_t kExpectedMovR9Rdi[3] = { 0x4C, 0x8B, 0x8F };
+    static constexpr uint8_t kExpectedTestR9[3]   = { 0x4D, 0x85, 0xC9 };
+    static constexpr uint8_t kExpectedXorR14d[3]  = { 0x45, 0x31, 0xF6 };
+    static constexpr uint8_t kExpectedMovRcxRsi[3] = { 0x48, 0x8B, 0x8E };
+    static constexpr uint8_t kExpectedTestRcx[3]   = { 0x48, 0x85, 0xC9 };
+
+    size_t coopSlotOff = 0;
+    std::string coopDiag;
+    if (outfitRef2Off + kInlinedOutfitPatchBytes <= textSize &&
+        VerifyInlinedOutfitOriginalBytes(textBytes + outfitRef2Off) &&
+        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatCoopPlayerSlot, "coop_player_slot", coopSlotOff, &coopDiag)) {
+        uint32_t localPlayerOff = 0;
+        uint32_t isNetClientOff = 0;
+        uintptr_t emitAltVA = 0;
+        uintptr_t ref2AltVA = 0;
+        size_t emitAltOff = 0;
+        size_t ref2AltOff = 0;
+        uint32_t numAltOff1 = 0;
+        uint32_t numAltOff2 = 0;
+
+        bool coopOk =
+            ReadU32LE(textBytes, textSize, coopSlotOff + kCoopSlotLocalPlayerOff, localPlayerOff) &&
+            ReadU32LE(textBytes, textSize, coopSlotOff + kCoopSlotIsNetClientOff, isNetClientOff) &&
+            MatchBytes(textBytes, textSize, emitGarmentsOff + kEmitGarmentsJneOff, kExpectedJneNear, sizeof(kExpectedJneNear)) &&
+            DecodeRipRelative(textBytes, textSize, textVA, emitGarmentsOff + kEmitGarmentsJneOff, 2, 6, emitAltVA) &&
+            VAInText(emitAltVA, textVA, textSize, emitAltOff) &&
+            emitAltOff + 12 <= textSize &&
+            textBytes[emitAltOff] == 0x7Eu &&
+            MatchBytes(textBytes, textSize, emitAltOff + 2, kExpectedMovR9Rdi, sizeof(kExpectedMovR9Rdi)) &&
+            ReadU32LE(textBytes, textSize, emitAltOff + 5, numAltOff1) &&
+            MatchBytes(textBytes, textSize, emitAltOff + 9, kExpectedTestR9, sizeof(kExpectedTestR9)) &&
+            MatchBytes(textBytes, textSize, outfitRef2Off + kOutfitRef2JneOff, kExpectedJneNear, sizeof(kExpectedJneNear)) &&
+            DecodeRipRelative(textBytes, textSize, textVA, outfitRef2Off + kOutfitRef2JneOff, 2, 6, ref2AltVA) &&
+            VAInText(ref2AltVA, textVA, textSize, ref2AltOff) &&
+            ref2AltOff + 16 <= textSize &&
+            MatchBytes(textBytes, textSize, ref2AltOff, kExpectedJleNear, sizeof(kExpectedJleNear)) &&
+            MatchBytes(textBytes, textSize, ref2AltOff + 6, kExpectedMovRcxRsi, sizeof(kExpectedMovRcxRsi)) &&
+            ReadU32LE(textBytes, textSize, ref2AltOff + 9, numAltOff2) &&
+            MatchBytes(textBytes, textSize, ref2AltOff + 13, kExpectedTestRcx, sizeof(kExpectedTestRcx));
+
+        if (coopOk) {
+            // Confirm emit_garments negative-slot jle target clears outfit index (`xor r14d, r14d`).
+            const int8_t jleRel = static_cast<int8_t>(textBytes[emitAltOff + 1]);
+            const intptr_t zeroSigned = static_cast<intptr_t>(emitAltOff) + 2 + static_cast<intptr_t>(jleRel);
+            const bool zeroBranchOk =
+                zeroSigned >= 0 &&
+                MatchBytes(textBytes, textSize, static_cast<size_t>(zeroSigned),
+                           kExpectedXorR14d, sizeof(kExpectedXorR14d));
+
+            constexpr uint32_t kMaxSaneGameFieldOff = 0x00100000u;
+            if (zeroBranchOk &&
+                numAltOff1 != 0 && numAltOff1 == numAltOff2 &&
+                localPlayerOff != 0 && isNetClientOff != 0 &&
+                localPlayerOff < kMaxSaneGameFieldOff &&
+                isNetClientOff < kMaxSaneGameFieldOff &&
+                numAltOff1 < kMaxSaneGameFieldOff) {
+                out.inlined_outfit_patch = textVA + outfitRef2Off;
+                out.game_local_player_id_off = localPlayerOff;
+                out.game_is_net_client_off = isNetClientOff;
+                out.game_num_alt_outfits_off = numAltOff1;
+                out.coop_targets_resolved = true;
+            }
+        }
+    }
+
     return true;
 }
 
@@ -803,6 +911,16 @@ bool ResolveCoreTargetsFromModule(
                    static_cast<unsigned long long>(moduleBase),
                    static_cast<unsigned long long>(moduleBase + view.size_of_image));
         return false;
+    }
+
+    if (out.coop_targets_resolved) {
+        const bool patchInText =
+            out.inlined_outfit_patch >= view.va &&
+            (out.inlined_outfit_patch - view.va) <= view.size &&
+            kInlinedOutfitPatchBytes <= view.size - (out.inlined_outfit_patch - view.va);
+        if (!patchInText) {
+            ClearCoopTargets(out);
+        }
     }
 
     return true;

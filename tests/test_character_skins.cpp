@@ -1,5 +1,6 @@
 #include "aob.h"
 #include "config.h"
+#include "coop_outfit.h"
 #include "logger.h"
 #include "skins_catalog.h"
 #include "wardrobe_ui.h"
@@ -666,6 +667,19 @@ bool Test5_AobVerificationAndE9Compat(const std::wstring& exePath) {
     EXPECT_EQ_U64(t.std_string_dtor      - imgBase, 0x1c4e810ULL, "std_string_dtor RVA");
     EXPECT_EQ_U64(t.game_operator_delete - imgBase, 0x1c97450ULL, "game_operator_delete RVA");
 
+    // Co-op avatar 4 (v1.1.2 dynamic AOB)
+    EXPECT_TRUE(t.coop_targets_resolved, "coop_targets_resolved on live dirttown.exe");
+    EXPECT_EQ_U64(t.inlined_outfit_patch - imgBase, 0x0e036b5ULL, "inlined_outfit_patch RVA");
+    EXPECT_EQ_U64(t.game_local_player_id_off,       0x0011b34ULL, "game_local_player_id_off");
+    EXPECT_EQ_U64(t.game_is_net_client_off,         0x00121e2ULL, "game_is_net_client_off");
+    EXPECT_EQ_U64(t.game_num_alt_outfits_off,       0x0011418ULL, "game_num_alt_outfits_off");
+    {
+        const size_t patchOff = static_cast<size_t>(t.inlined_outfit_patch - textVA);
+        EXPECT_TRUE(patchOff + dtcs::kInlinedOutfitPatchBytes <= textSize, "inlined_outfit_patch in .text bounds");
+        EXPECT_TRUE(dtcs::VerifyInlinedOutfitOriginalBytes(exeBytes.data() + rawOff + patchOff),
+                    "live dirttown.exe inlined_outfit_patch matches expected 35-byte sequence");
+    }
+
     // Optional UI 19
     EXPECT_TRUE(t.ui_targets_resolved, "ui_targets_resolved");
     EXPECT_TRUE(!t.hud_overlay_already_hooked, "unmodified binary must have hud_overlay_already_hooked == false");
@@ -802,6 +816,8 @@ bool Test5_AobVerificationAndE9Compat(const std::wstring& exePath) {
         EXPECT_TRUE(dtcs::ResolveTargetsFromModule(mappedBase, outOk, &okDiag),
                     "ResolveTargetsFromModule succeeds with real SizeOfImage");
         EXPECT_EQ_U64(outOk.g_local_outfit - mappedBase, 0x1fe0678ULL, "mapped g_local_outfit RVA");
+        EXPECT_TRUE(outOk.coop_targets_resolved, "mapped coop_targets_resolved");
+        EXPECT_EQ_U64(outOk.inlined_outfit_patch - mappedBase, 0x0e036b5ULL, "mapped inlined_outfit_patch RVA");
         EXPECT_TRUE(outOk.ui_targets_resolved, "mapped ui_targets_resolved");
     }
 
@@ -847,7 +863,7 @@ bool Test5_AobVerificationAndE9Compat(const std::wstring& exePath) {
         }
     }
 
-    std::printf("PASS: Test 5 (AOB 26/26 + cursor/ImGuiIO offsets verified on dirttown.exe + dual 0xE9 compat + degradation + uniqueness)\n");
+    std::printf("PASS: Test 5 (AOB 26/26 + co-op 4/4 + cursor/ImGuiIO offsets verified on dirttown.exe + dual 0xE9 compat + degradation + uniqueness)\n");
     return true;
 }
 
@@ -1293,6 +1309,223 @@ bool Test7_V111AdaptiveWardrobeLayoutAndScaling() {
     return true;
 }
 
+// Test 8: v1.1.2 Co-op local-player outfit resolution, emit_garments argument mapping,
+//         35-byte inlined patch encoding, and synthetic co-op AOB decoding (always runs, even in CI)
+bool Test8_CoopOutfitResolutionAndPatch() {
+    // 1. Solo / Main Menu / Co-op Host (is_net_client == false, local_player_id == 0, 43 alt outfits)
+    {
+        const dtcs::CoopGameSnapshot host{ true, false, 0, 43 };
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 27, 44, host), 27ULL, "host slot 0 gets host's skin #27");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 0, 44, host), 0ULL, "host slot 0 gets vanilla_0");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 27, 44, host), 1ULL, "remote guest #1 on host screen stays vanilla alt 1");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(2, 27, 44, host), 2ULL, "remote guest #2 on host screen stays vanilla alt 2");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(3, 27, 44, host), 3ULL, "remote guest #3 on host screen stays vanilla alt 3");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(-1, 27, 44, host), 0ULL, "negative slot resolves safely to 0");
+        EXPECT_EQ_U64(dtcs::ComputeLocalGlobalOutfitValue(27, 44, host), 27ULL, "host syncs g_local_outfit == 27");
+    }
+
+    // 2. Co-op Guest #1 (is_net_client == true, local_player_id == 1, 43 alt outfits):
+    //    THE CORE BUG FIX — Guest #1's pick MUST change Guest #1 (slot 1), NEVER Host (slot 0)!
+    {
+        const dtcs::CoopGameSnapshot guest1{ true, true, 1, 43 };
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 27, 44, guest1), 0ULL, "HOST (slot 0) on guest screen MUST stay vanilla 0");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 27, 44, guest1), 27ULL, "GUEST #1 (slot 1) MUST wear guest's chosen skin #27");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(2, 27, 44, guest1), 2ULL, "other peer (slot 2) stays vanilla alt 2");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(3, 27, 44, guest1), 3ULL, "other peer (slot 3) stays vanilla alt 3");
+        EXPECT_EQ_U64(dtcs::ComputeLocalGlobalOutfitValue(27, 44, guest1), 0ULL, "guest keeps g_local_outfit == 0 so host is untouched");
+
+        // Guest #1 explicitly selects vanilla_0 (index 0)
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 0, 44, guest1), 0ULL, "host stays 0 when guest picks vanilla_0");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 0, 44, guest1), 0ULL, "guest #1 wears vanilla_0 when selected");
+    }
+
+    // 3. Co-op Guest #2 (is_net_client == true, local_player_id == 2, 43 alt outfits)
+    {
+        const dtcs::CoopGameSnapshot guest2{ true, true, 2, 43 };
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 43, 44, guest2), 0ULL, "host stays 0 on guest #2 screen");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 43, 44, guest2), 1ULL, "guest #1 stays vanilla alt 1 on guest #2 screen");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(2, 43, 44, guest2), 43ULL, "guest #2 wears chosen skin #43");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(3, 43, 44, guest2), 3ULL, "guest #3 stays vanilla alt 3 on guest #2 screen");
+    }
+
+    // 4. Co-op Guest transient connect before server assigns local_player_id (is_net_client == true, id == 0)
+    {
+        const dtcs::CoopGameSnapshot connecting{ true, true, 0, 43 };
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 15, 44, connecting), 0ULL, "connecting guest must NEVER hijack host slot 0");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 15, 44, connecting), 1ULL, "slot 1 stays vanilla during connect");
+        EXPECT_EQ_U64(dtcs::ComputeLocalGlobalOutfitValue(15, 44, connecting), 0ULL, "connecting guest keeps g_local_outfit == 0");
+    }
+
+    // 5. Edge cases: vanilla-only (0 custom skins, 3 alt outfits), zero alt outfits, out-of-range clamping
+    {
+        const dtcs::CoopGameSnapshot vanillaGuest{ true, true, 1, 3 };
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 2, 4, vanillaGuest), 0ULL, "vanilla-only guest leaves host at 0");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 2, 4, vanillaGuest), 2ULL, "vanilla-only guest wears vanilla_2");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 40, 44, vanillaGuest), 3ULL, "clamps to engine num_alt_outfits=3");
+
+        const dtcs::CoopGameSnapshot emptyAlt{ true, true, 1, 0 };
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(0, 5, 44, emptyAlt), 0ULL, "zero alt outfits safe for slot 0");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(1, 5, 44, emptyAlt), 0ULL, "zero alt outfits safe for slot 1");
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(2, 5, 44, emptyAlt), 0ULL, "zero alt outfits no div-by-zero for slot 2");
+    }
+
+    // 6. Exact emit_garments r8d mapping round-trip against engine formula across all 44 outfits (0..43)
+    {
+        constexpr int32_t kNumAlt = 43;
+        for (int32_t target = 0; target <= kNumAlt; ++target) {
+            const int32_t r8d = dtcs::MapOutfitToEmitGarmentsArg(target, kNumAlt);
+            EXPECT_TRUE(r8d != 0, "mapped r8d for valid target must never read g_local_outfit");
+            const int32_t engineResult = (r8d < 0) ? 0 : (((r8d - 1) % kNumAlt) + 1);
+            EXPECT_EQ_U64(static_cast<uint64_t>(engineResult), static_cast<uint64_t>(target),
+                          "emit_garments round-trip outfit mismatch");
+        }
+        EXPECT_EQ_U64(static_cast<uint32_t>(dtcs::MapOutfitToEmitGarmentsArg(0, 0)),
+                      static_cast<uint32_t>(-1),
+                      "target 0 maps to r8d=-1 even when numAlt==0");
+        EXPECT_EQ_U64(static_cast<uint64_t>(dtcs::MapOutfitToEmitGarmentsArg(99, 43)), 0ULL,
+                      "out-of-range target falls back defensively to r8d=0");
+    }
+
+    // 7. Exact 35-byte inlined walker outfit patch encoding & original-bytes validator
+    {
+        static constexpr uint8_t kValidOrig[dtcs::kInlinedOutfitPatchBytes] = {
+            0x8B, 0x84, 0x24, 0x80, 0x00, 0x00, 0x00,
+            0x85, 0xC0,
+            0x0F, 0x85, 0x5C, 0x2B, 0x00, 0x00,
+            0x8B, 0x05, 0xAE, 0xCF, 0x1D, 0x01,
+            0x31, 0xD2,
+            0x85, 0xC0,
+            0x0F, 0x49, 0xD0,
+            0x89, 0x94, 0x24, 0x30, 0x01, 0x00, 0x00
+        };
+        EXPECT_TRUE(dtcs::VerifyInlinedOutfitOriginalBytes(kValidOrig), "valid original 35B sequence accepted");
+
+        uint8_t mutated[dtcs::kInlinedOutfitPatchBytes]{};
+        std::memcpy(mutated, kValidOrig, sizeof(mutated));
+        mutated[28] ^= 0xFFu;
+        EXPECT_TRUE(!dtcs::VerifyInlinedOutfitOriginalBytes(mutated), "corrupted tail byte rejected");
+
+        constexpr uintptr_t kFakeStub = static_cast<uintptr_t>(0x00007FF612345678ULL);
+        uint8_t patch[dtcs::kInlinedOutfitPatchBytes]{};
+        dtcs::BuildInlinedOutfitPatch(kFakeStub, patch);
+
+        static constexpr uint8_t kExpHead[9] = {
+            0x8B, 0x94, 0x24, 0x80, 0x00, 0x00, 0x00, // mov edx, dword ptr [rsp + 0x80]
+            0x48, 0xB8                                // mov rax, imm64
+        };
+        static constexpr uint8_t kExpAfterImm[9] = {
+            0xFF, 0xD0,                               // call rax
+            0x89, 0x84, 0x24, 0x30, 0x01, 0x00, 0x00  // mov dword ptr [rsp + 0x130], eax
+        };
+        EXPECT_TRUE(std::memcmp(patch + 0, kExpHead, sizeof(kExpHead)) == 0, "patch head bytes");
+        uint64_t decodedStub = 0;
+        std::memcpy(&decodedStub, patch + 9, sizeof(decodedStub));
+        EXPECT_EQ_U64(decodedStub, static_cast<uint64_t>(kFakeStub), "patch embedded stubAddress");
+        EXPECT_TRUE(std::memcmp(patch + 17, kExpAfterImm, sizeof(kExpAfterImm)) == 0, "patch call+store bytes");
+        for (size_t i = 26; i < dtcs::kInlinedOutfitPatchBytes; ++i) {
+            EXPECT_EQ_U64(patch[i], 0x90ULL, "patch trailing NOP sled");
+        }
+    }
+
+    // 8. Synthetic Core + Co-op AOB decoding test (runs even in CI without dirttown.exe!)
+    {
+        std::vector<uint8_t> synth(0x3000, 0xCCu);
+        constexpr uintptr_t kSynthVA = 0x140001000ULL;
+        auto put = [&](size_t off, const std::vector<uint8_t>& b) {
+            std::memcpy(synth.data() + off, b.data(), b.size());
+        };
+        auto putRel32 = [&](size_t dispOff, size_t nextOff, size_t targetOff) {
+            const int32_t rel = static_cast<int32_t>(static_cast<intptr_t>(targetOff) - static_cast<intptr_t>(nextOff));
+            std::memcpy(synth.data() + dispOff, &rel, sizeof(rel));
+        };
+
+        // Core 1: read_asset @ +0x100
+        put(0x100, {
+            0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,
+            0x48,0x81,0xEC,0x28,0x04,0x00,0x00,0x48,0x8D,0xBC,0x24,0x80,0x00,0x00,0x00,
+            0x49,0x89,0xCC,0x48,0x8D,0x74,0x24,0x70,0x48,0x89,0xD3
+        });
+        // Core 2: asset_exists @ +0x200
+        put(0x200, {
+            0x57,0x56,0x53,0x48,0x81,0xEC,0x90,0x00,0x00,0x00,
+            0x48,0x8D,0x7C,0x24,0x50,0xC6,0x44,0x24,0x50,0x00,
+            0x48,0x89,0xCB,0x48,0x8D,0x74,0x24,0x40,0x48,0x89,0x7C,0x24,0x40,
+            0x48,0xC7,0x44,0x24,0x48,0x00,0x00,0x00,0x00,
+            0xE8,0,0,0,0, 0x48,0x8B,0x0B, 0x48,0x8B,0x53,0x08, 0x48,0x85,0xC0, 0x74,0x55,
+            0x49,0x89,0xF0, 0xE8,0,0,0,0, 0x84,0xC0, 0x0F,0x84,0xF5,0x00,0x00,0x00,
+            0xE8,0,0,0,0, 0x48,0x89,0xF2, 0x48,0x89,0xC1, 0xE8,0,0,0,0, 0x48,0x85,0xC0, 0x0F,0x95,0xC3
+        });
+        // Core 3: emit_garments @ +0x400 (jne @ +0x426 -> +0x480; g_local_outfit @ +0x42C -> kSynthVA + 0x2F00)
+        put(0x400, {
+            0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,
+            0x48,0x81,0xEC,0xA8,0x02,0x00,0x00,0x48,0x8B,0x79,0x08,
+            0x48,0x8D,0x5C,0x24,0x6F,0x49,0x89,0xD5,0x48,0x83,0xE3,0xE0,
+            0x45,0x85,0xC0, 0x0F,0x85,0,0,0,0, 0x8B,0x05,0,0,0,0,
+            0x31,0xD2,0x85,0xC0,0x0F,0x49,0xD0,0x41,0x89,0xD6
+        });
+        putRel32(0x400 + 0x26 + 2, 0x400 + 0x26 + 6, 0x480);
+        putRel32(0x400 + 0x2C + 2, 0x400 + 0x2C + 6, 0x2F00);
+        // emit_garments alt branch @ +0x480 (jle +0x1E -> +0x4A0 xor r14d,r14d; num_alt_off = 0x11418)
+        put(0x480, { 0x7E, 0x1E, 0x4C, 0x8B, 0x8F, 0x18, 0x14, 0x01, 0x00, 0x4D, 0x85, 0xC9 });
+        put(0x4A0, { 0x45, 0x31, 0xF6 });
+
+        // Core 4: g_local_outfit.ref2 / inlined_outfit_patch @ +0x600 (jne @ +0x609 -> +0x680; g_local_outfit @ +0x60F -> +0x2F00)
+        put(0x600, {
+            0x8B,0x84,0x24,0x80,0x00,0x00,0x00, 0x85,0xC0, 0x0F,0x85,0,0,0,0,
+            0x8B,0x05,0,0,0,0, 0x31,0xD2,0x85,0xC0,0x0F,0x49,0xD0,
+            0x89,0x94,0x24,0x30,0x01,0x00,0x00, 0x48,0x8B,0x86,0xE0,0x24,0x01,0x00
+        });
+        putRel32(0x600 + 0x09 + 2, 0x600 + 0x09 + 6, 0x680);
+        putRel32(0x600 + 0x0F + 2, 0x600 + 0x0F + 6, 0x2F00);
+        // ref2 alt branch @ +0x680 (num_alt_off = 0x11418)
+        put(0x680, { 0x0F,0x8E,0x10,0x00,0x00,0x00, 0x48,0x8B,0x8E,0x18,0x14,0x01,0x00, 0x48,0x85,0xC9 });
+
+        // Core 5: game_operator_new @ +0x800
+        put(0x800, {
+            0x53,0x48,0x83,0xEC,0x20,0xB8,0x01,0x00,0x00,0x00,0x48,0x85,0xC9,
+            0x48,0x0F,0x45,0xC1,0x48,0x89,0xC3,0x48,0x89,0xD9,0xE8,0,0,0,0,
+            0x48,0x85,0xC0,0x74,0x06,0x48,0x83,0xC4,0x20,0x5B,0xC3,0xE8,0,0,0,0,
+            0x48,0x85,0xC0,0x74,0x04,0xFF,0xD0,0xEB,0xDF
+        });
+        // Core 6 & 7: std_string_dtor @ +0xA00 -> E9 to +0xB00
+        put(0xA00, {
+            0x48,0x8B,0x01,0x48,0x83,0xC1,0x10,0x48,0x39,0xC8,0x74,0x0C,0x48,0x89,0xC1,0xE9,
+            0,0,0,0,0x0F,0x1F,0x40,0x00,0xC3,0x90,0x90,0x90,0x90,0x90,0x90,0x90,
+            0x57,0x56,0x53,0x48,0x83,0xEC,0x40,0x48,0xB8,0xFE,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F
+        });
+        putRel32(0xA00 + 0x0F + 1, 0xA00 + 0x0F + 5, 0xB00);
+
+        // Co-op slot pattern @ +0xC00 (local_player_id_off = 0x11B34, is_net_client_off = 0x121E2)
+        put(0xC00, {
+            0x48,0x8B,0x86,0x38,0x1B,0x01,0x00, 0x46,0x8B,0x04,0xA8,
+            0x8B,0x86,0x34,0x1B,0x01,0x00, 0x41,0x39,0xC0, 0x0F,0x84,0x11,0x00,0x00,0x00,
+            0x48,0x8B,0x86,0x88,0x1C,0x01,0x00, 0x42,0x80,0x3C,0x28,0x00, 0x74,0x30,
+            0x80,0xBE,0xE2,0x21,0x01,0x00,0x00
+        });
+
+        dtcs::ResolvedTargets st{};
+        std::string sdiag;
+        EXPECT_TRUE(dtcs::ResolveCoreTargetsFromText(synth.data(), synth.size(), kSynthVA, st, &sdiag),
+                    "synthetic core+coop AOB must succeed");
+        EXPECT_TRUE(st.coop_targets_resolved, "synthetic coop_targets_resolved must be true");
+        EXPECT_EQ_U64(st.inlined_outfit_patch, kSynthVA + 0x600ULL, "synthetic inlined_outfit_patch VA");
+        EXPECT_EQ_U64(st.game_local_player_id_off, 0x11B34ULL, "synthetic local_player_id_off");
+        EXPECT_EQ_U64(st.game_is_net_client_off, 0x121E2ULL, "synthetic is_net_client_off");
+        EXPECT_EQ_U64(st.game_num_alt_outfits_off, 0x11418ULL, "synthetic num_alt_outfits_off");
+
+        // Mismatched num_alt_outfits cross-check must gracefully disable coop_targets_resolved while keeping core 7!
+        synth[0x680 + 9] ^= 0x01u;
+        dtcs::ResolvedTargets mismatch{};
+        EXPECT_TRUE(dtcs::ResolveCoreTargetsFromText(synth.data(), synth.size(), kSynthVA, mismatch, &sdiag),
+                    "core 7 must survive coop num_alt_outfits mismatch");
+        EXPECT_TRUE(mismatch.core_targets_resolved && !mismatch.coop_targets_resolved,
+                    "mismatched num_alt_outfits must reject coop targets safely");
+    }
+
+    std::printf("PASS: Test 8 (v1.1.2 co-op local-player outfit resolution, emit_garments mapping, 35B patch, synthetic co-op AOB)\n");
+    return true;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -1320,6 +1553,7 @@ int wmain(int argc, wchar_t** argv) {
         std::printf("SKIP: Test 6 (pass path to dxgi.dll as argv[1] to verify PE imports/exports)\n");
     }
     Test7_V111AdaptiveWardrobeLayoutAndScaling();
+    Test8_CoopOutfitResolutionAndPatch();
 
     if (g_failures > 0) {
         std::fprintf(stderr, "\nTOTAL FAILURES: %d\n", g_failures);

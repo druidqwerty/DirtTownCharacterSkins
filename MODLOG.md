@@ -6,6 +6,22 @@
 
 ---
 
+## v1.1.2 — 2026-12-27 (Co-op Hotfix: Guest Skin Selection Now Applies Strictly to Local Guest Instead of Host)
+
+### Summary
+- **Root cause (verified via full `dirttown.exe` `staging4 0.2.0` disassembly):** In both `emit_garments` (`RVA 0x0ddf660`, called for on-foot walkers, vehicle operators, secondary operators, and main-menu backdrop) and the inlined seated-walker outfit block (`RVA 0x0e036b5..0x0e036d7`), Dirt Town reads `g_local_outfit` (`RVA 0x1fe0678`) **only for slot `0` (Host / Solo)**, while slots `>= 1` (Co-op Guests) always compute `((slot - 1) % num_alt_outfits) + 1`. Consequently, when a guest (`Game->is_net_client != 0`, `Game->local_player_id >= 1`) picked a skin in the `F8` Wardrobe, the mod wrote to `g_local_outfit` — changing the **Host's avatar** on the guest's screen while leaving the **guest's own avatar** stuck on vanilla outfit `1`.
+- **Fix (`src/coop_outfit.h`, `src/aob.{h,cpp}`, `src/dxgi_trampolines.asm`, `src/hooks.cpp`):**
+  - Added 4 dynamic AOB / RIP-relative co-op targets (zero hardcoded offsets) with dual cross-check on `num_alt_outfits`: `inlined_outfit_patch` (`RVA 0x0e036b5`), `Game + local_player_id` (`0x11b34`), `Game + is_net_client` (`0x121e2`), and `Game + num_alt_outfits` (`0x11418`), plus verification that `emit_garments`'s negative-slot branch clears `r14d = 0`.
+  - Updated `Hook_emit_garments` to read `Game*` (`*(a1 + 8)`), resolve the exact outfit per slot via `ResolveOutfitForSlot` (applying the local `F8` choice strictly to `slot == local_player_id` when `is_net_client != 0`, leaving Host `slot == 0` at vanilla `0` and remote peers at their vanilla deterministic slot outfits), keep `g_local_outfit == 0` on guest PCs, and map `r8d` (`-1` for outfit `0`, `targetOutfit` for `1..num_alt_outfits`) cleanly without touching `g_local_outfit`.
+  - Patched the 35-byte inlined seated-walker outfit block (`RVA 0x0e036b5..0x0e036d7`, verified 0 interior branch targets) to invoke the Win64 ABI / SEH-unwind-compliant MASM stub `dtcs_inlined_outfit_stub` (`src/dxgi_trampolines.asm`), preserving all non-volatile and volatile (`RCX`, `R8..R11`, `XMM0..XMM5`) registers with unconditional 16-byte stack alignment (`push rbp; mov rbp, rsp; and rsp, -16; sub rsp, 0B0h; ...; lea rsp, [rbp]; pop rbp; ret`) and routing through `dtcs_resolve_inlined_outfit(Game*, walkerIdx)`.
+  - Updated `Hook_hud_overlay`, `OnSelectOutfitFromUi`, and `RunConfigOnlySyncFallbackLoop` so guest PCs never overwrite `g_local_outfit` with the guest's selection, and added transition-only role logging (`Avatar slot context: role=...`).
+  - Bumped `kModVersion` to `"1.1.2"` (`src/hooks.cpp`); assets (`120` `.skin`, `320` PNG, `skins.toml`) unchanged.
+- **Verification (`v1.1.2`):**
+  - Independent read-only Critic (`critic-coop-v112`, `gemini-4-neon / xhigh`, full `.text` branch scan + Capstone decode + `.pdata`/`.xdata` unwind audit + `VERSION.dll`/`WINMM.dll` conflict check) → **`VERDICT: PASS`** (`0 BLOCKER, 0 MAJOR`; 2 MINOR polish items applied and re-tested).
+  - MSVC x64 Release (`/MT /W4 /WX /Brepro`, 0 warnings), **`8/8` tests PASS** + `ctest 1/1` (both live `dirttown.exe` `26/26` + `4/4` co-op AOBs and `--skip-game-exe` CI mode, strictly `KERNEL32.dll`-only + 20/20 dynamic MASM trampolines + LIVE `CreateDXGIFactory1/2`, including `Test 8` co-op resolution, `emit_garments` round-trip across all 44 outfits, 35-byte patch verification, and synthetic co-op AOB decoding).
+
+---
+
 ## v1.1.1 — 2026-12-26 (UI Hotfix: Adaptive HiDPI / 4K Wardrobe, Native Auto-Height Skin Rows & User-Resizable Window)
 
 ### Summary
