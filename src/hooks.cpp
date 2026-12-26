@@ -28,7 +28,7 @@
 namespace dtcs::hooks {
 namespace {
 
-constexpr char kModVersion[] = "1.1.0";
+constexpr char kModVersion[] = "1.1.1";
 constexpr uint64_t kMaxVirtualAssetBytes = 64ull * 1024ull * 1024ull;
 
 // Verified Dear ImGui 1.92.9 ImGuiIO byte offsets in dirttown.exe (staging4 0.2.0):

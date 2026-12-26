@@ -64,6 +64,7 @@ add_executable(test_character_skins
     src/aob.cpp
     src/skins_catalog.cpp
     src/config.cpp
+    src/wardrobe_ui.cpp
 )
 target_include_directories(test_character_skins PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"

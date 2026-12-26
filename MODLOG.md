@@ -6,6 +6,21 @@
 
 ---
 
+## v1.1.1 — 2026-12-26 (UI Hotfix: Adaptive HiDPI / 4K Wardrobe, Native Auto-Height Skin Rows & User-Resizable Window)
+
+### Summary
+- **Root cause (verified from user 4K screenshot & `dirttown.exe` ImGui `1.92.9`):** Hardcoded `460×572` panel dimensions, `same_line(panelW - 46)` close button, and hardcoded `26.0f` button height clipped category tabs, active outfit names, and the `X` close button, and sliced all 44 outfit rows and quick-action buttons vertically in half on 1440p/4K screens (where Dirt Town's ImGui font is ~`30 px` and native button height is `48 px`).
+- **Fix (`src/wardrobe_ui.{h,cpp}`, `src/hooks.cpp`):**
+  - Added deterministic font-metric layout engine (`ComputeWardrobeLayout`) measuring real rendered widths via `CalcTextSize` across header, all 44 localized outfit names, category tabs, extra custom categories, warning banner, quick-action row, settings row, and footer hints, sizing `panel_w`/`panel_h` proportionally to `fontH` and `DisplaySize`.
+  - Replaced hardcoded `26.0f` button heights and fixed `itemW`/`qBtnW` with full-width auto-height outfit rows (`-1.0f, 0.0f`), auto-sized quick-action buttons (`0.0f, 0.0f`), and an auto-sized header `" X "` close button.
+  - Removed `ImGuiWindowFlags_NoResize`, added `ImGuiWindowFlags_HorizontalScrollbar` safety net, used dynamic negative-Y `##dtcs_skins_scroll` (with guaranteed `>= 3.5`-row minimum height fallback on cramped viewports), and preserved user drag/resize (`FirstUseEver`) while re-anchoring pos & size on viewport, font, or `EN ↔ RU` language changes.
+  - Bumped `kModVersion` to `"1.1.1"` (`src/hooks.cpp`); assets (`120` `.skin`, `320` PNG, `skins.toml`) unchanged.
+- **Verification (`v1.1.1`):**
+  - Independent audit (`ui-critic`, 2 rounds, verified against `dirttown.exe`): caught EN→RU pos drift, tight-viewport `BeginChild` collapse, and unmeasured warning/`extraCats` lines; all fixed and re-verified → **`VERDICT: PASS`**.
+  - MSVC x64 Release (`/MT /W4 /WX /Brepro`, 0 warnings), **`7/7` tests PASS** + `ctest 1/1` (live `dirttown.exe` `26/26` AOBs + `--skip-game-exe`, strictly `KERNEL32.dll`-only + 20/20 dynamic MASM trampolines + LIVE `CreateDXGIFactory1/2`, including `Test 7` HiDPI/4K mock-ImGui layout verification).
+
+---
+
 ## v1.1.0 — 2026-12-26 (+20 New Procedural 3D Outfits — 40 Total, Wardrobe Category Counters)
 
 ### Summary

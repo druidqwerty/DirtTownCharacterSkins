@@ -69,9 +69,47 @@ struct WardrobeContext {
     void* user = nullptr;
 };
 
+struct WardrobeLayoutInput {
+    PodVec2 disp_size{ 1920.0f, 1080.0f };
+    float font_h = 15.0f;
+    float max_row_w = 430.0f;
+    float settings_row_w = 400.0f;
+    bool has_config = true;
+    bool has_warning = false;
+    bool has_extra_cats = false;
+};
+
+struct WardrobeLayoutMetrics {
+    float font_h = 15.0f;
+    float scale = 1.0f;
+    float frame_pad_x = 9.3f;
+    float frame_pad_y = 4.8f;
+    float btn_h = 24.6f;
+    float item_sp_y = 6.3f;
+    float sp_small = 4.0f;
+    float sp_med = 8.0f;
+    float sp_wide = 14.0f;
+    float row_h = 30.9f;
+    float text_row_h = 21.3f;
+    float win_pad_x = 8.25f;
+    float win_pad_y = 8.25f;
+    float scrollbar_w = 16.0f;
+
+    float margin_x = 24.0f;
+    float top_y = 64.0f;
+    float panel_w = 500.0f;
+    float panel_h = 620.0f;
+    bool settings_wrap = false;
+    float bottom_reserve_h = 120.0f;
+    float list_child_y = -120.0f; // negative = dynamic fill; positive = guaranteed min height on cramped viewports
+};
+
+WardrobeLayoutMetrics ComputeWardrobeLayout(const WardrobeLayoutInput& in);
+
 void TogglePanel();
 void SetPanelOpen(bool open);
 bool IsPanelOpen();
+void ResetUiState();
 
 // Returns localized display name for any outfit index (0..3 vanilla, 4.. custom).
 std::string GetOutfitDisplayName(int outfitIndex, const SkinsCatalog* catalog, bool useRu);

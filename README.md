@@ -4,7 +4,7 @@ Free and open source. The code is written by an AI; the direction, the testing a
 
 # Dirt Town: Character Skins Pack (40 Outfits)
 
-**v1.1.0 · Dirt Town (`AppID 5275590`, `staging4`) · 40 3D Crew Outfits + In-Game `F8` Wardrobe** — [Русский](#русский)
+**v1.1.1 · Dirt Town (`AppID 5275590`, `staging4`) · 40 3D Crew Outfits + Adaptive HiDPI `F8` Wardrobe** — [Русский](#русский)
 
 ![Character Outfits Preview 1-20](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/bdc38961f5c4d8941f4655d26c9ce4ac27385129/docs/preview_grid.png)
 ![Character Outfits Preview 21-40](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/bdc38961f5c4d8941f4655d26c9ce4ac27385129/docs/preview_grid_2.png)
@@ -18,7 +18,7 @@ Free and open source. The code is written by an AI; the direction, the testing a
 ### Key Features
 - **40 unique 3D character outfits across 4 categories:** every outfit has custom procedural 3D headgear (`head_01..40.skin`), custom 3D body gear with separate summer and winter clearances (`gear_01..40.skin` + `gear_01_w..40_w.skin`), and custom `1024×1024` PBR-baked workwear textures (flannel, puffer, pants, shorts, boots). All 4 vanilla outfits (`0..3`) remain untouched (**44 total outfits**).
 - **100% original procedural 3D assets (no neural-network art, no vanilla assets redistributed):** all **120 `.skin`** (`DIGS` v2) meshes and **320 `.png`** textures are built deterministically by Blender 5.3.0 + Python scripts (`tools/`) with 74-bone skeleton rigging and verified winding/weights.
-- **In-Game `F8` Wardrobe (RU / EN):** press `F8` (configurable `F7..F10`) to browse category tabs with live counts (`All (44)`, `Construction (10)`, `Machinery (11)`, `Services (10)`, `Expedition (9)`, `Vanilla (4)`), switch outfits live with automatic mouse cursor release & restoration, full keyboard navigation (`Up`/`Down` or `PageUp`/`PageDown` to equip skins, `Left`/`Right` to switch categories, `R` for random, `Esc` to close), startup toast, and automatic atomic saving to `character_skins_config.toml`.
+- **In-Game `F8` Wardrobe (RU / EN, HiDPI / 4K Adaptive & Resizable):** press `F8` (configurable `F7..F10`) to browse category tabs with live counts (`All (44)`, `Construction (10)`, `Machinery (11)`, `Services (10)`, `Expedition (9)`, `Vanilla (4)`), auto-scaling cleanly to any resolution/UI scale with mouse drag-resizing, switch outfits live with automatic mouse cursor release & restoration, full keyboard navigation (`Up`/`Down` or `PageUp`/`PageDown` to equip skins, `Left`/`Right` to switch categories, `R` for random, `Esc` to close), startup toast, and automatic atomic saving to `character_skins_config.toml`.
 - **Zero `data.pack` edits & full Save-Guard safety:** injects virtual outfits strictly in memory without touching `data.pack` (preserves multiplayer `data stamps`) or game saves. Gracefully passes through DXGI with zero hooks if launched on an unsupported game branch. Remove `dxgi.dll` and `character_skins/` at any time to revert cleanly to vanilla.
 - **Windows 10 & 11 ready, tested alongside `VERSION.dll` & `WINMM.dll`:** uses dynamic runtime x64 `dxgi.dll` trampolines via `GetSystemDirectoryW` (`KERNEL32.dll`-only static imports, zero MinHook/file I/O under `DllMain` Loader Lock) and chains cleanly on top of **Dirt Town: Mod Economy** (`VERSION.dll`) and **Dirt Town Radio** (`WINMM.dll`).
 
@@ -71,7 +71,7 @@ Free and open source. The code is written by an AI; the direction, the testing a
 - **Recommended (1-click):** Download the plain-text **[`DirtTownModInstaller.bat`](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — verifies SHA-256 hashes, checks `staging4`, backs up saves automatically, and installs/updates in one click.
 - **Manual (GitHub Releases):**
   1. Switch **Dirt Town** to **`staging4`** in Steam.
-  2. Download `DirtTownCharacterSkins-v1.1.0-win64.zip` from **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** and copy **`dxgi.dll`** and the **`character_skins/`** folder next to **`dirttown.exe`**. *(Per Dirt Town Steam Workshop rules, `.dll` files are hosted on GitHub Releases rather than the Workshop.)*
+  2. Download `DirtTownCharacterSkins-v1.1.1-win64.zip` from **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** and copy **`dxgi.dll`** and the **`character_skins/`** folder next to **`dirttown.exe`**. *(Per Dirt Town Steam Workshop rules, `.dll` files are hosted on GitHub Releases rather than the Workshop.)*
   3. Launch the game and press **`F8`** to open the Wardrobe.
 
 ### Co-op Note & Uninstall
@@ -110,7 +110,7 @@ Copyright (c) 2026 druidqwerty. MIT License.
 ### Основные возможности
 - **40 уникальных 3D-скинов в 4 категориях** (Стройка — 10, Тяжёлая техника — 11, Специалисты — 10, Экспедиция — 9): каждый образ включает собственный 3D-головной убор (`head_01..40.skin`), 3D-экипировку для лета и зимы с раздельными зазорами (`gear_01..40.skin` и `gear_01_w..40_w.skin`) и `1024×1024` PBR-текстуры спецодежды (рубашка, куртка, штаны, шорты, ботинки). Все 4 ванильных скина сохраняются (**всего 44 образа**).
 - **100% процедурные 3D-ассеты без нейросетевых картинок и без файлов игры:** все **120 `.skin`-мешей** (`DIGS` v2, 74 кости скелета) и **320 `.png`-текстур** генерируются детерминированными скриптами Blender 5.3.0 + Python (`tools/`).
-- **Внутриигровой Гардероб по `F8` (RU / EN):** фильтры категорий со счётчиками (`Все (44)`, `Стройка (10)`, `Техника (11)`, `Спецслужбы (10)`, `Экспедиция (9)`, `Ваниль (4)`), смена скина на лету с автоматическим освобождением и возвратом курсора мыши, полным управлением с клавиатуры (`Up`/`Down` или `PageUp`/`PageDown` — смена скина, `Left`/`Right` — категории, `R` — случайный скин, `Esc` — закрыть), настройкой клавиши (`F7..F10`), уведомлениями и атомарным сохранением выбора в `character_skins_config.toml`.
+- **Внутриигровой Гардероб по `F8` (RU / EN, адаптивный под HiDPI / 4K и с ресайзом):** фильтры категорий со счётчиками (`Все (44)`, `Стройка (10)`, `Техника (11)`, `Спецслужбы (10)`, `Экспедиция (9)`, `Ваниль (4)`), автоматическое масштабирование под любое разрешение/шрифт и изменение размера окна мышью, смена скина на лету с автоматическим освобождением и возвратом курсора мыши, полным управлением с клавиатуры (`Up`/`Down` или `PageUp`/`PageDown` — смена скина, `Left`/`Right` — категории, `R` — случайный скин, `Esc` — закрыть), настройкой клавиши (`F7..F10`), уведомлениями и атомарным сохранением выбора в `character_skins_config.toml`.
 - **Без правки `data.pack` и безопасно для сохранений:** патчит каталог скинов только в памяти (`data stamps` для коопа не нарушаются), сейвы не затрагиваются; на неподдерживаемой ветке игры безопасно пропускает DXGI без установки хуков. Удалить мод можно в любой момент, убрав `dxgi.dll` и папку `character_skins/`.
 - **Совместимость с Windows 10/11, `VERSION.dll` и `WINMM.dll`:** работает через динамические runtime-трамплины `dxgi.dll` с `GetSystemDirectoryW` (импорт строго `KERNEL32.dll`, без MinHook и файлового I/O в `DllMain`) и корректно выстраивается в цепочку поверх **Mod Economy** и **Dirt Town Radio**.
 
@@ -118,7 +118,7 @@ Copyright (c) 2026 druidqwerty. MIT License.
 - **Рекомендуемый способ (в 1 клик):** скачайте текстовый **[`DirtTownModInstaller.bat`](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — автоматическая проверка `staging4` и SHA-256, бэкап сейвов и безопасная установка/обновление.
 - **Вручную (GitHub Releases):**
   1. Переключите **Dirt Town** на ветку **`staging4`** в Steam.
-  2. Скачайте `DirtTownCharacterSkins-v1.1.0-win64.zip` из **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** и скопируйте **`dxgi.dll`** и папку **`character_skins/`** рядом с **`dirttown.exe`**. *(По правилам Мастерской Steam для Dirt Town файлы `.dll` размещаются на GitHub, а не в Workshop.)*
+  2. Скачайте `DirtTownCharacterSkins-v1.1.1-win64.zip` из **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** и скопируйте **`dxgi.dll`** и папку **`character_skins/`** рядом с **`dirttown.exe`**. *(По правилам Мастерской Steam для Dirt Town файлы `.dll` размещаются на GitHub, а не в Workshop.)*
   3. Запустите игру и нажмите **`F8`**, чтобы открыть Гардероб.
 
 ### Безопасность и прозрачность

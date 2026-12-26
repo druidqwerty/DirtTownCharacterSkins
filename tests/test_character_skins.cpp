@@ -2,6 +2,7 @@
 #include "config.h"
 #include "logger.h"
 #include "skins_catalog.h"
+#include "wardrobe_ui.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -12,6 +13,7 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -1062,6 +1064,235 @@ bool Test6_DxgiDllPeVerification(const std::wstring& dllPath) {
     return true;
 }
 
+// Test 7: v1.1.1 Adaptive HiDPI / font-scaled Wardrobe layout, zero vertically sliced rows, user-resizable
+namespace mock_wardrobe_ui {
+struct State {
+    uint8_t ioBuf[256]{};
+    float fontH = 30.0f;
+    float charW = 14.5f;
+    int lastFlags = 0;
+    dtcs::ui::PodVec2 lastWinSize{ 0.0f, 0.0f };
+    int lastSizeCond = 0;
+    dtcs::ui::PodVec2 lastWinPos{ 0.0f, 0.0f };
+    int lastPosCond = 0;
+    bool slicedOrClippedBtn = false;
+    std::string badBtnMsg;
+    int fullWidthAutoHeightRows = 0;
+    bool sawNegativeChildY = false;
+    bool sawHardcodedSameLine = false;
+};
+
+State g_s{};
+
+void SetDisp(float w, float h) {
+    const dtcs::ui::PodVec2 sz{ w, h };
+    std::memcpy(g_s.ioBuf + 0x08, &sz, sizeof(sz));
+}
+
+size_t VisibleCodepoints(const char* s) {
+    if (!s) return 0;
+    size_t n = 0;
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(s); *p; ++p) {
+        if (p[0] == '#' && p[1] == '#') break;
+        if ((*p & 0xC0u) != 0x80u) ++n;
+    }
+    return n;
+}
+
+dtcs::ui::PodVec2 __fastcall CalcTextSize(const char* text, const char*, bool, float) {
+    return dtcs::ui::PodVec2{ static_cast<float>(VisibleCodepoints(text)) * g_s.charW, g_s.fontH };
+}
+
+void* __fastcall GetIO() { return g_s.ioBuf; }
+void __fastcall SetNextWinPos(const dtcs::ui::PodVec2* pos, int cond, const dtcs::ui::PodVec2*) {
+    if (pos) {
+        g_s.lastWinPos = *pos;
+        g_s.lastPosCond = cond;
+    }
+}
+void __fastcall SetNextWinSize(const dtcs::ui::PodVec2* sz, int cond) {
+    if (sz) {
+        g_s.lastWinSize = *sz;
+        g_s.lastSizeCond = cond;
+    }
+}
+bool __fastcall Begin(const char*, bool*, int flags) {
+    g_s.lastFlags = flags;
+    return true;
+}
+void __fastcall End() {}
+bool __fastcall BeginChild(const char*, const dtcs::ui::PodVec2* sz, int, int) {
+    if (sz && sz->y < 0.0f) {
+        g_s.sawNegativeChildY = true;
+    }
+    return true;
+}
+void __fastcall EndChild() {}
+bool __fastcall Button(const char* label, const dtcs::ui::PodVec2* sz) {
+    if (sz) {
+        if (sz->y > 0.0f && sz->y < g_s.fontH * 1.15f) {
+            g_s.slicedOrClippedBtn = true;
+            g_s.badBtnMsg = std::string("Vertically sliced button '") + (label ? label : "") + "'";
+        }
+        const float minPadX = (std::max)(8.0f, g_s.fontH * 0.62f) * 2.0f;
+        const float tw = CalcTextSize(label, nullptr, true, -1.0f).x;
+        if (sz->x > 0.0f && sz->x + 0.5f < tw + minPadX) {
+            g_s.slicedOrClippedBtn = true;
+            g_s.badBtnMsg = std::string("Horizontally clipped button '") + (label ? label : "") + "'";
+        }
+        if (sz->x < 0.0f && sz->y == 0.0f) {
+            ++g_s.fullWidthAutoHeightRows;
+        }
+    }
+    return false;
+}
+void __fastcall SameLine(float offsetX, float) {
+    if (offsetX > 0.0f) {
+        g_s.sawHardcodedSameLine = true;
+    }
+}
+void __cdecl TextColored(const dtcs::ui::PodVec4*, const char*, ...) {}
+void __fastcall PushStyleCol(int, uint32_t) {}
+void __fastcall PopStyleCol(int) {}
+bool __fastcall IsHovered(int) { return false; }
+void __cdecl SetTooltip(const char*, ...) {}
+void __fastcall PushIdStr(const char*) {}
+void __fastcall PopId() {}
+
+dtcs::ui::ImGuiApi MakeApi() {
+    dtcs::ui::ImGuiApi api{};
+    api.begin = Begin;
+    api.end = End;
+    api.button = Button;
+    api.same_line = SameLine;
+    api.text_colored = TextColored;
+    api.push_style_color_u32 = PushStyleCol;
+    api.pop_style_color = PopStyleCol;
+    api.set_next_window_pos = SetNextWinPos;
+    api.set_next_window_size = SetNextWinSize;
+    api.begin_child = BeginChild;
+    api.end_child = EndChild;
+    api.is_item_hovered = IsHovered;
+    api.set_tooltip = SetTooltip;
+    api.push_id_str = PushIdStr;
+    api.pop_id = PopId;
+    api.get_io = GetIO;
+    api.calc_text_size = CalcTextSize;
+    return api;
+}
+} // namespace mock_wardrobe_ui
+
+bool Test7_V111AdaptiveWardrobeLayoutAndScaling() {
+    // 1. Pure layout metrics across 720p, 1080p, 1440p, 4K (30px), and 4K+150% (42px)
+    struct Case { float w; float h; float fontH; float maxRowW; float minPanelW; float minPanelH; };
+    const Case cases[] = {
+        { 1280.0f,  720.0f, 13.0f,  420.0f,  420.0f,  480.0f },
+        { 1920.0f, 1080.0f, 15.0f,  480.0f,  480.0f,  580.0f },
+        { 2560.0f, 1440.0f, 21.0f,  680.0f,  680.0f,  820.0f },
+        { 3840.0f, 2160.0f, 30.0f,  860.0f,  880.0f, 1100.0f },
+        { 3840.0f, 2160.0f, 42.0f, 1200.0f, 1240.0f, 1500.0f },
+    };
+    for (const Case& c : cases) {
+        dtcs::ui::WardrobeLayoutInput in{};
+        in.disp_size = dtcs::ui::PodVec2{ c.w, c.h };
+        in.font_h = c.fontH;
+        in.max_row_w = c.maxRowW;
+        in.settings_row_w = c.maxRowW * 0.92f;
+        in.has_config = true;
+        const auto m = dtcs::ui::ComputeWardrobeLayout(in);
+
+        EXPECT_TRUE(m.panel_w <= c.w - 20.0f && m.panel_h <= c.h - m.top_y,
+                    "Wardrobe panel must stay strictly inside viewport");
+        EXPECT_TRUE(m.panel_w >= c.minPanelW && m.panel_h >= c.minPanelH,
+                    "Wardrobe panel must scale up cleanly with font size");
+        EXPECT_TRUE(m.bottom_reserve_h >= 2.0f * m.row_h + 2.0f * m.text_row_h,
+                    "Bottom reserve must cover quick actions, settings, and both hints");
+    }
+
+    // 2. Full mock ImGui render with 40 outfits (44 total) on 4K (30px font) in RU & EN
+    dtcs::ui::ResetUiState();
+    mock_wardrobe_ui::g_s = mock_wardrobe_ui::State{};
+    mock_wardrobe_ui::SetDisp(3840.0f, 2160.0f);
+    mock_wardrobe_ui::g_s.fontH = 30.0f;
+    mock_wardrobe_ui::g_s.charW = 14.5f;
+
+    dtcs::SkinsCatalog cat{};
+    const char* cats[4] = { "construction", "heavy_machinery", "specialist", "expedition" };
+    for (int i = 0; i < 40; ++i) {
+        dtcs::SkinEntry s{};
+        s.id = "skin_" + std::to_string(i + 1);
+        s.name_en = (i == 21) ? "Structural Ironworker" : ("Crew Outfit " + std::to_string(i + 1));
+        s.name_ru = (i == 21) ? "Монтажник металлоконструкций" : ("Образ рабочего " + std::to_string(i + 1));
+        s.category = cats[i % 4];
+        cat.skins.push_back(std::move(s));
+    }
+    dtcs::Config cfg{};
+    cfg.language = "auto";
+    cfg.toggle_key = "F8";
+
+    dtcs::ui::WardrobeContext ctx{};
+    ctx.imgui = mock_wardrobe_ui::MakeApi();
+    ctx.catalog = &cat;
+    ctx.config = &cfg;
+    ctx.active_outfit_index = 25;
+    ctx.total_outfits = 44;
+    ctx.avatar_injected = true;
+
+    dtcs::ui::SetPanelOpen(true);
+    for (int lang = 0; lang < 2; ++lang) {
+        ctx.use_ru = (lang == 0);
+        mock_wardrobe_ui::g_s.fullWidthAutoHeightRows = 0;
+        dtcs::ui::RenderWardrobeOverlay(ctx);
+        EXPECT_TRUE(!mock_wardrobe_ui::g_s.slicedOrClippedBtn, mock_wardrobe_ui::g_s.badBtnMsg.c_str());
+        EXPECT_TRUE(mock_wardrobe_ui::g_s.fullWidthAutoHeightRows == 44,
+                    "All 44 outfit rows must use full dynamic width (-1) and native auto height (0)");
+    }
+
+    EXPECT_TRUE((mock_wardrobe_ui::g_s.lastFlags & (1 << 1)) == 0, "Wardrobe must be user-resizable (no NoResize)");
+    EXPECT_TRUE((mock_wardrobe_ui::g_s.lastFlags & (1 << 9)) == 0, "Wardrobe must never set NoMouseInputs (1<<9)");
+    EXPECT_TRUE((mock_wardrobe_ui::g_s.lastFlags & (1 << 12)) != 0, "Wardrobe must set NoFocusOnAppearing (1<<12)");
+    EXPECT_TRUE(mock_wardrobe_ui::g_s.sawNegativeChildY, "Wardrobe list must use dynamic negative-Y fill");
+    EXPECT_TRUE(!mock_wardrobe_ui::g_s.sawHardcodedSameLine, "Wardrobe must not use hardcoded SameLine X offsets");
+    EXPECT_TRUE(mock_wardrobe_ui::g_s.lastWinSize.x >= 860.0f && mock_wardrobe_ui::g_s.lastWinSize.y >= 1100.0f,
+                "4K 30px Wardrobe window size must be spacious");
+
+    // Verify cramped viewport (800x600 @ 30px) never collapses outfit list to 4px
+    {
+        dtcs::ui::WardrobeLayoutInput tiny{};
+        tiny.disp_size = dtcs::ui::PodVec2{ 800.0f, 600.0f };
+        tiny.font_h = 30.0f;
+        tiny.max_row_w = 900.0f;
+        tiny.settings_row_w = 860.0f;
+        tiny.has_config = true;
+        tiny.has_warning = true;
+        const auto sm = dtcs::ui::ComputeWardrobeLayout(tiny);
+        EXPECT_TRUE(sm.list_child_y >= 3.5f * sm.row_h,
+                    "Cramped viewport must fall back to guaranteed positive list height instead of collapsing to 4px");
+    }
+
+    // Steady frame must preserve user drag/resize (kCondFirstUseEver == 4)
+    dtcs::ui::RenderWardrobeOverlay(ctx);
+    EXPECT_TRUE(mock_wardrobe_ui::g_s.lastSizeCond == 4 && mock_wardrobe_ui::g_s.lastPosCond == 4,
+                "Steady frame must preserve manual resize/position");
+
+    // Language switch EN <-> RU must re-anchor BOTH pos and size (kCondAlways == 1) so right edge never drifts off-screen
+    ctx.use_ru = !ctx.use_ru;
+    dtcs::ui::RenderWardrobeOverlay(ctx);
+    EXPECT_TRUE(mock_wardrobe_ui::g_s.lastSizeCond == 1 && mock_wardrobe_ui::g_s.lastPosCond == 1,
+                "Language switch must re-anchor BOTH pos and size with ImGuiCond_Always");
+
+    // Changing font height must re-apply kCondAlways (1)
+    mock_wardrobe_ui::g_s.fontH = 18.0f;
+    mock_wardrobe_ui::g_s.charW = 8.7f;
+    dtcs::ui::RenderWardrobeOverlay(ctx);
+    EXPECT_TRUE(mock_wardrobe_ui::g_s.lastSizeCond == 1 && mock_wardrobe_ui::g_s.lastPosCond == 1,
+                "Font/DPI change must re-apply ImGuiCond_Always");
+
+    dtcs::ui::ResetUiState();
+    std::printf("PASS: Test 7 (v1.1.1 adaptive HiDPI/font Wardrobe layout, native row heights, user-resizable)\n");
+    return true;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -1088,6 +1319,7 @@ int wmain(int argc, wchar_t** argv) {
     } else {
         std::printf("SKIP: Test 6 (pass path to dxgi.dll as argv[1] to verify PE imports/exports)\n");
     }
+    Test7_V111AdaptiveWardrobeLayoutAndScaling();
 
     if (g_failures > 0) {
         std::fprintf(stderr, "\nTOTAL FAILURES: %d\n", g_failures);
