@@ -69,6 +69,8 @@ uint32_t ComputePacketCrc(const uint8_t* data, size_t len) {
 }
 
 std::vector<uint8_t> EncodeEntriesPacket(uint8_t kind, const std::vector<SkinSlotEntry>& entries) {
+    if (entries.size() > kMaxSkinSyncSlots) return {};
+    bool seen[kMaxSkinSyncSlots]{};
     std::vector<uint8_t> pkt;
     pkt.reserve(kSkinSyncHeaderSize + entries.size() * 24u);
 
@@ -88,26 +90,18 @@ std::vector<uint8_t> EncodeEntriesPacket(uint8_t kind, const std::vector<SkinSlo
 
     size_t written = 0;
     for (const SkinSlotEntry& e : entries) {
-        if (written >= kMaxSkinSyncSlots) {
-            break;
-        }
-        if (e.slot < 0 || static_cast<size_t>(e.slot) >= kMaxSkinSyncSlots) {
-            continue;
-        }
-        if (!IsValidSyncSkinId(e.skin_id)) {
-            continue;
-        }
+        if (e.slot < 0 || static_cast<size_t>(e.slot) >= kMaxSkinSyncSlots ||
+            seen[e.slot] || !IsValidSyncSkinId(e.skin_id)) return {};
+        seen[e.slot] = true;
         const size_t entryBytes = 4u + 2u + e.skin_id.size();
-        if (pkt.size() + entryBytes > kMaxSkinSyncPacketBytes) {
-            break;
-        }
+        if (pkt.size() + entryBytes > kMaxSkinSyncPacketBytes) return {};
         AppendI32LE(pkt, e.slot);
         AppendU16LE(pkt, static_cast<uint16_t>(e.skin_id.size()));
         pkt.insert(pkt.end(), e.skin_id.begin(), e.skin_id.end());
         ++written;
     }
 
-    if (written == 0) {
+    if (written == 0 || (kind == kSkinSyncKindHostSnapshot && !seen[0])) {
         return {};
     }
 
@@ -150,7 +144,7 @@ bool IsValidSyncSkinId(std::string_view skinId) {
 }
 
 std::vector<uint8_t> EncodeClientSkinAnnounce(int32_t localSlot, std::string_view skinId) {
-    if (localSlot < 0 || static_cast<size_t>(localSlot) >= kMaxSkinSyncSlots || !IsValidSyncSkinId(skinId)) {
+    if (localSlot <= 0 || static_cast<size_t>(localSlot) >= kMaxSkinSyncSlots || !IsValidSyncSkinId(skinId)) {
         return {};
     }
     std::vector<SkinSlotEntry> entries;
@@ -212,6 +206,7 @@ bool DecodeSkinSyncPacket(
     }
 
     std::vector<SkinSlotEntry> parsed;
+    bool seen[kMaxSkinSyncSlots]{};
     parsed.reserve(count);
     size_t pos = kSkinSyncHeaderSize;
     for (uint8_t i = 0; i < count; ++i) {
@@ -226,6 +221,11 @@ bool DecodeSkinSyncPacket(
             SetErr(errOut, "slot out of range");
             return false;
         }
+        if (seen[slot] || (slot == 0 && kind == kSkinSyncKindClientAnnounce)) {
+            SetErr(errOut, "duplicate slot or invalid guest slot");
+            return false;
+        }
+        seen[slot] = true;
         if (idLen == 0 || idLen > kMaxSkinIdLen || pos + idLen > len) {
             SetErr(errOut, "invalid or truncated skin_id");
             return false;
@@ -239,6 +239,10 @@ bool DecodeSkinSyncPacket(
         pos += idLen;
     }
 
+    if (kind == kSkinSyncKindHostSnapshot && !seen[0]) {
+        SetErr(errOut, "snapshot missing host");
+        return false;
+    }
     if (pos != len) {
         SetErr(errOut, "unexpected trailing bytes");
         return false;

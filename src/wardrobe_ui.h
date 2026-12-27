@@ -46,6 +46,26 @@ struct ImGuiApi {
     PodVec2 (__fastcall* calc_text_size)(const char* text, const char* textEnd, bool hideAfterDoubleHash, float wrapWidth) = nullptr;
 };
 
+// Seed held keys on focus acquisition and hotkey changes instead of firing them.
+struct ToggleState {
+    int previousVk = 0;
+    bool wasDown = false;
+    bool Update(bool focused, int vk, bool down) {
+        const bool edge = focused && previousVk == vk && down && !wasDown;
+        previousVk = focused ? vk : 0;
+        wasDown = focused && down;
+        return edge;
+    }
+};
+
+// Only request capture. Never release another overlay's flags or change MouseDrawCursor.
+inline void RequestWardrobeCapture(uint8_t* io, bool open, bool wasOpen, int& suppressFrames) {
+    if (open) suppressFrames = 0;
+    if (open || wasOpen) io[0xC8] = 1; // WantCaptureMouse
+    if (open || suppressFrames > 0) io[0xCA] = 1; // WantTextInput
+    if (suppressFrames > 0) --suppressFrames;
+}
+
 struct WardrobeNavInput {
     bool prev_skin = false; // Up / PageUp edge
     bool next_skin = false; // Down / PageDown edge

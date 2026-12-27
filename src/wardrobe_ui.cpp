@@ -429,52 +429,32 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
     int displayActiveIdx = ctx.active_outfit_index;
     std::vector<OutfitRow> rows = buildRows();
 
-    // Apply Up/Down/PageUp/PageDown/R keyboard outfit actions immediately
-    if (ctx.on_select_outfit) {
-        if (ctx.nav.prev_skin && !rows.empty()) {
-            size_t foundPos = rows.size();
-            for (size_t i = 0; i < rows.size(); ++i) {
-                if (rows[i].index == displayActiveIdx) {
-                    foundPos = i;
-                    break;
-                }
-            }
-            const size_t nextPos = (foundPos < rows.size())
-                ? ((foundPos + rows.size() - 1) % rows.size())
-                : (rows.size() - 1);
-            displayActiveIdx = rows[nextPos].index;
-            ctx.on_select_outfit(ctx.user, displayActiveIdx, true);
-        } else if (ctx.nav.next_skin && !rows.empty()) {
-            size_t foundPos = rows.size();
-            for (size_t i = 0; i < rows.size(); ++i) {
-                if (rows[i].index == displayActiveIdx) {
-                    foundPos = i;
-                    break;
-                }
-            }
-            const size_t nextPos = (foundPos < rows.size())
-                ? ((foundPos + 1) % rows.size())
-                : 0;
-            displayActiveIdx = rows[nextPos].index;
-            ctx.on_select_outfit(ctx.user, displayActiveIdx, true);
-        } else if (ctx.nav.random) {
-            if (rows.size() > 1) {
-                size_t pickPos = static_cast<size_t>(NextRand() % static_cast<uint32_t>(rows.size()));
-                if (rows[pickPos].index == displayActiveIdx) {
-                    pickPos = (pickPos + 1) % rows.size();
-                }
-                displayActiveIdx = rows[pickPos].index;
-                ctx.on_select_outfit(ctx.user, displayActiveIdx, true);
-            } else if (totalOutfits > 1) {
-                int pick = static_cast<int>(NextRand() % static_cast<uint32_t>(totalOutfits));
-                if (pick == displayActiveIdx) {
-                    pick = (pick + 1) % totalOutfits;
-                }
-                displayActiveIdx = pick;
-                ctx.on_select_outfit(ctx.user, displayActiveIdx, true);
-            }
+    // Buttons and keyboard must use the same filtered rows, including empty/singleton lists.
+    auto stepOutfit = [&](int direction) {
+        if (!ctx.on_select_outfit || rows.empty()) return;
+        const auto it = std::find_if(rows.begin(), rows.end(), [&](const OutfitRow& row) {
+            return row.index == displayActiveIdx;
+        });
+        const size_t n = rows.size();
+        size_t pos = static_cast<size_t>(it - rows.begin());
+        if (direction == 0) {
+            const size_t choices = n - (it != rows.end() ? 1u : 0u);
+            if (!choices) return;
+            const size_t pick = NextRand() % choices;
+            pos = pick < pos ? pick : pick + 1;
+        } else if (direction < 0) {
+            pos = pos == 0 ? n - 1 : pos - 1;
+        } else {
+            pos = pos == n ? 0 : (pos + 1) % n;
         }
-    }
+        if (displayActiveIdx != rows[pos].index) {
+            displayActiveIdx = rows[pos].index;
+            ctx.on_select_outfit(ctx.user, displayActiveIdx, true);
+        }
+    };
+    if (ctx.nav.prev_skin) stepOutfit(-1);
+    else if (ctx.nav.next_skin) stepOutfit(1);
+    else if (ctx.nav.random) stepOutfit(0);
 
     // Build header & category labels upfront so panel width matches real rendered metrics
     char titleBuf[160]{};
@@ -771,31 +751,19 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
         if (StyledButton(ui, ru ? "< Пред##dtcs_prev" : "< Prev##dtcs_prev",
                          PackCol(46, 86, 128, 235), PackCol(60, 108, 158, 250), PackCol(34, 66, 100, 255),
                          0.0f, 0.0f)) {
-            if (ctx.on_select_outfit && totalOutfits > 0) {
-                const int nextIdx = (displayActiveIdx - 1 + totalOutfits) % totalOutfits;
-                ctx.on_select_outfit(ctx.user, nextIdx, true);
-            }
+            stepOutfit(-1);
         }
         ui.same_line(0.0f, layout.sp_small);
         if (StyledButton(ui, ru ? "След >##dtcs_next" : "Next >##dtcs_next",
                          PackCol(46, 86, 128, 235), PackCol(60, 108, 158, 250), PackCol(34, 66, 100, 255),
                          0.0f, 0.0f)) {
-            if (ctx.on_select_outfit && totalOutfits > 0) {
-                const int nextIdx = (displayActiveIdx + 1) % totalOutfits;
-                ctx.on_select_outfit(ctx.user, nextIdx, true);
-            }
+            stepOutfit(1);
         }
         ui.same_line(0.0f, layout.sp_small);
         if (StyledButton(ui, ru ? "Случайный##dtcs_rnd" : "Random##dtcs_rnd",
                          PackCol(124, 86, 38, 235), PackCol(156, 110, 50, 250), PackCol(98, 66, 28, 255),
                          0.0f, 0.0f)) {
-            if (ctx.on_select_outfit && totalOutfits > 1) {
-                int pick = static_cast<int>(NextRand() % static_cast<uint32_t>(totalOutfits));
-                if (pick == displayActiveIdx) {
-                    pick = (pick + 1) % totalOutfits;
-                }
-                ctx.on_select_outfit(ctx.user, pick, true);
-            }
+            stepOutfit(0);
         }
         ui.same_line(0.0f, layout.sp_small);
         if (StyledButton(ui, ru ? "Ваниль##dtcs_van" : "Vanilla##dtcs_van",

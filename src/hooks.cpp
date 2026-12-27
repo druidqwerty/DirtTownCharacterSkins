@@ -36,7 +36,7 @@ extern "C" int32_t __fastcall dtcs_resolve_inlined_outfit(const void* game, int3
 namespace dtcs::hooks {
 namespace {
 
-constexpr char kModVersion[] = "1.2.0";
+constexpr char kModVersion[] = "1.2.1";
 constexpr uint64_t kMaxVirtualAssetBytes = 64ull * 1024ull * 1024ull;
 
 // Verified Peer & SteamLink offsets in dirttown.exe (staging4 0.2.0; shared with Mod Economy):
@@ -53,14 +53,6 @@ struct LibstdcxxByteVec {
     size_t cap;
 };
 static_assert(sizeof(LibstdcxxByteVec) == 24, "LibstdcxxByteVec must be 24 bytes");
-
-// Verified Dear ImGui 1.92.9 ImGuiIO byte offsets in dirttown.exe (staging4 0.2.0):
-// - +0x71: MouseDrawCursor  (ImGui_ImplSDL3_NewFrame @ RVA 0x018b3ce6)
-// - +0xC8: WantCaptureMouse (main() LMB/re-lock gate @ RVA 0x00956878)
-// - +0xCA: WantTextInput    (main() mouse-lock gate  @ RVA 0x00957afa -> set_mouse_locked @ RVA 0x00989be0,
-//                            also suppresses game KEY_DOWN/ESC/WASD @ RVA 0x0095694a / 0x00957b63)
-constexpr size_t kImGuiIoWantCaptureMouseOff = 0xC8;
-constexpr size_t kImGuiIoWantTextInputOff    = 0xCA;
 
 // Exact MinGW GCC x64 / libstdc++ std::string ABI layout (32 bytes)
 struct LibstdcxxString {
@@ -206,7 +198,7 @@ struct NavKeyState {
 };
 
 bool g_startupToastShown = false;
-bool g_toggleKeyWasDown = false;
+ui::ToggleState g_toggleKey;
 bool g_wasPanelOpenLastFrame = false;
 int  g_closeInputSuppressFrames = 0;
 int  g_lastLoggedCoopRole = -1;
@@ -689,7 +681,7 @@ void EnsureUser32Loaded() {
 
 bool IsGameWindowFocused() {
     if (!g_pGetForegroundWindow || !g_pGetWindowThreadProcessId) {
-        return true;
+        return false;
     }
     HWND fg = g_pGetForegroundWindow();
     if (!fg) {
@@ -854,7 +846,7 @@ void __fastcall Hook_net_session_leave(void* session, double flushSec) {
             match = (g_hostNetSession == session || g_clientNetSession == session || g_clientByeSession == session);
         }
         if (match) {
-            ClearCoopSyncState("session leave");
+            ClearCoopSyncState("session leave", session);
         }
     }
     g_origNetSessionLeave(session, flushSec);
@@ -885,7 +877,7 @@ void __fastcall Hook_net_peer_drop(void* session, void* world, size_t peerIdx) {
     }
 
     if (droppedHostPeer) {
-        ClearCoopSyncState("host peer dropped");
+        ClearCoopSyncState("host peer dropped", session);
     }
 
     g_origNetPeerDrop(session, world, peerIdx);
@@ -935,7 +927,10 @@ void __fastcall Hook_HandleNetMessage(
         bool hadPrevState = false;
         {
             LockGuard lock;
-            if (g_clientByeSession != session && g_clientNetSession != session) {
+            // Only ordinary host traffic may establish a guest session. Snapshots are
+            // replies to our announcement, never evidence of a new connection.
+            if (frame && frame->data && frame->size && frame->data[0] != sync::kSkinSyncOpcode &&
+                frame->data[0] != 0x0Fu && g_clientByeSession != session && g_clientNetSession != session) {
                 hadPrevState = ClearCoopSyncStateLocked();
                 g_clientNetSession = session;
             }
@@ -972,11 +967,11 @@ void __fastcall Hook_HandleNetMessage(
             const int32_t resolvedIdx = sync::ResolveRemoteSkinIdToOutfitIndex(guestSkinId, g_catalog, totalOutfits);
             {
                 LockGuard lock;
-                g_hostNetSession = session;
+                if (g_hostNetSession != session) return;
+                g_syncedSlots.Store(peerPid, resolvedIdx);
                 g_hostSkinPeers.insert(peerPid);
                 g_hostPeerSkinIds[peerPid] = guestSkinId;
             }
-            g_syncedSlots.Store(peerPid, resolvedIdx);
             log::Info("Co-op skin sync (Host): peer slot=%d selected '%s' -> outfit=%d",
                       peerPid, guestSkinId.c_str(), resolvedIdx);
             (void)BroadcastHostSkinSnapshot();
@@ -995,8 +990,12 @@ void __fastcall Hook_HandleNetMessage(
                         sync::ResolveRemoteSkinIdToOutfitIndex(e.skin_id, g_catalog, totalOutfits);
                 }
             }
-            for (size_t i = 0; i < sync::kMaxSkinSyncSlots; ++i) {
-                g_syncedSlots.Store(static_cast<int32_t>(i), nextSlots[i]);
+            {
+                LockGuard lock;
+                if (!sync::CanApplySnapshot(session, g_clientNetSession, g_clientByeSession)) return;
+                for (size_t i = 0; i < sync::kMaxSkinSyncSlots; ++i) {
+                    g_syncedSlots.Store(static_cast<int32_t>(i), nextSlots[i]);
+                }
             }
             log::Info("Co-op skin sync (Guest): applied host snapshot (%zu slot(s), host outfit=%d)",
                       pkt.entries.size(), nextSlots[0]);
@@ -1011,8 +1010,16 @@ void __fastcall Hook_HandleNetMessage(
     const bool isHostBye = !isHost && frame && frame->data && frame->size > 0 &&
         frame->data[0] == 0x0Fu && peer &&
         (*(reinterpret_cast<const uint8_t*>(peer) + kPeerIsHostPeerOff) != 0);
-    if (isHostBye) {
-        ClearCoopSyncState("host sent bye", session);
+    if (isHostBye && session) {
+        bool cleared = false;
+        {
+            LockGuard lock;
+            if (g_clientNetSession == session) {
+                cleared = ClearCoopSyncStateLocked();
+                g_clientByeSession = session;
+            }
+        }
+        if (cleared) log::Info("Co-op skin sync state cleared (host sent bye)");
     }
 
     g_origHandleNetMessage(session, world, peer, frame);
@@ -1030,7 +1037,10 @@ void __fastcall Hook_HandleNetMessage(
             bool needAnnounce = false;
             {
                 LockGuard lock;
-                needAnnounce = (g_clientNetSession == session) && !g_clientAnnouncedForSession;
+                const uint64_t nowMs = GetTickCount64();
+                needAnnounce = g_clientNetSession == session && !g_clientAnnouncedForSession &&
+                    (!g_lastClientAnnounceAttemptMs || nowMs - g_lastClientAnnounceAttemptMs >= 1000ull);
+                if (needAnnounce) g_lastClientAnnounceAttemptMs = nowMs;
             }
             if (needAnnounce) {
                 const int activeIdx = g_activeOutfitIndex.load(std::memory_order_acquire);
@@ -1171,7 +1181,7 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
             {
                 LockGuard lock;
                 stale = (g_hostNetSession != nullptr || g_clientNetSession != nullptr ||
-                         g_clientByeSession != nullptr || !g_hostSkinPeers.empty());
+                         !g_hostSkinPeers.empty()); // Keep Bye marker until dtor or a new session.
             }
             if (stale) {
                 ClearCoopSyncState("returned to solo/menu");
@@ -1209,23 +1219,18 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
     // Edge-triggered toggle hotkey + Wardrobe keyboard navigation via lazily resolved user32.dll
     // (preserves strictly KERNEL32.dll-only static imports).
     EnsureUser32Loaded();
-    const bool focused = IsGameWindowFocused();
-    if (g_pGetAsyncKeyState && focused) {
-        const int vk = ToggleKeyToVk(cfgSnap.toggle_key);
-        const bool isDown = IsVkDown(vk);
-        if (isDown && !g_toggleKeyWasDown) {
-            ui::TogglePanel();
-        }
-        g_toggleKeyWasDown = isDown;
-    } else {
-        g_toggleKeyWasDown = false;
+    const bool focused = g_pGetAsyncKeyState && IsGameWindowFocused();
+    const bool regainedFocus = focused && !g_toggleKey.previousVk;
+    const int vkToggle = ToggleKeyToVk(cfgSnap.toggle_key);
+    if (g_toggleKey.Update(focused, vkToggle, focused && IsVkDown(vkToggle))) {
+        ui::TogglePanel();
     }
 
     bool panelOpen = ui::IsPanelOpen();
     ui::WardrobeNavInput nav{};
 
     if (panelOpen && focused && g_pGetAsyncKeyState) {
-        if (!g_wasPanelOpenLastFrame) {
+        if (!g_wasPanelOpenLastFrame || regainedFocus) {
             // Seed current key states on the frame the Wardrobe opens so held keys do not misfire.
             SyncNavKeyStates();
         } else {
@@ -1295,19 +1300,8 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
     //   (Mod Economy / VERSION.dll), Pause Menu, or Chat with zero leakage or conflict.
     void* io = g_imgui.get_io ? g_imgui.get_io() : nullptr;
     if (io) {
-        auto* ioBytes = static_cast<uint8_t*>(io);
-        if (panelOpen) {
-            ioBytes[kImGuiIoWantCaptureMouseOff] = 1;
-            ioBytes[kImGuiIoWantTextInputOff]    = 1;
-        } else {
-            if (g_wasPanelOpenLastFrame) {
-                ioBytes[kImGuiIoWantCaptureMouseOff] = 1;
-            }
-            if (g_closeInputSuppressFrames > 0) {
-                ioBytes[kImGuiIoWantTextInputOff] = 1;
-                --g_closeInputSuppressFrames;
-            }
-        }
+        ui::RequestWardrobeCapture(static_cast<uint8_t*>(io), panelOpen,
+                                    g_wasPanelOpenLastFrame, g_closeInputSuppressFrames);
     }
 
     g_wasPanelOpenLastFrame = panelOpen;

@@ -6,6 +6,17 @@
 
 ---
 
+## v1.2.1 — 2026-12-27 (Wardrobe & co-op)
+
+- Retained native DXGI/ImGui integration. The previous focus-loss reset fabricated key edges on return; re-seed toggle and navigation state. Prev/Next/Random used all outfits while arrows respected filters. Both now use the same rows, with no fallback outside empty or singleton categories.
+- Checked the cursor reports with simulated ImGui frames: request only WantCaptureMouse and WantTextInput, never clear Economy's flags. Suppress Esc for two frames, cancel leftover suppression on reopen. Actual SDL cursor behavior still needs foreground input testing.
+- `0x7D` v1: do not bind a client session from a snapshot; discard late snapshots after Bye/leave/drop. Throttle failed initial announcements. Reject duplicate/missing host slots and do not serialize incomplete snapshots over 4096 bytes. Unsynced slots 4–63 now cycle vanilla alternatives rather than indexing custom entries.
+- Atomic config replacement uses exclusive per-attempt temp files. Tested existing `.tmp` and locked destination. Asset validator checks flat references against inventory and stops before indexing malformed meshes. CI requires MinHook license, asset counts and version notes.
+- MSVC x64 Release `/W4 /WX`, `test_character_skins.exe dxgi.dll --skip-game-exe` 11/11 including simulated ImGui, synthetic 2 UI + 4 network E9 chains, KERNEL32-only, 20 DXGI exports and CreateDXGIFactory1/2. `python -B tools/validate_skins.py --ci`: 40 IDs, 120 DIGS meshes, 320 PNGs, unchanged catalog v1.1.0. Follow-up: dedicated modkit registry passed. Compared 74 joints and inverse bind matrices to data.pack. Local staging4 startup with all five mods: 40 outfits injected, 19/19 UI functions resolved, 4/4 co-op hooks installed. Exit 0, protected files unchanged.
+- Open interaction checks: F8 in gameplay and Economy shop, close with Esc/X, switch focus holding keys; verify vanilla and modded guests across disconnect/rejoin with Radio and Fast Load present.
+
+---
+
 ## v1.2.0 — 2026-12-27 (Full Bidirectional Co-op Skin Sync `0x7D` + Fix Guest Role Detection `Game+0x121e0/0x11a60`)
 
 ### Summary

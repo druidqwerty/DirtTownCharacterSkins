@@ -4,7 +4,7 @@ Free and open source. The code is written by an AI; the direction, the testing a
 
 # Dirt Town: Character Skins Pack (40 Outfits)
 
-**v1.2.0 · Dirt Town (`AppID 5275590`, `staging4`) · 40 3D Crew Outfits + Adaptive HiDPI `F8` Wardrobe + Full Co-op Skin Sync** — [Русский](#русский)
+**v1.2.1 · Dirt Town (`AppID 5275590`, `staging4`) · 40 3D Crew Outfits + Adaptive HiDPI `F8` Wardrobe + Full Co-op Skin Sync** — [Русский](#русский)
 
 ![Character Outfits Preview 1-20](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/bdc38961f5c4d8941f4655d26c9ce4ac27385129/docs/preview_grid.png)
 ![Character Outfits Preview 21-40](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/bdc38961f5c4d8941f4655d26c9ce4ac27385129/docs/preview_grid_2.png)
@@ -14,6 +14,9 @@ Free and open source. The code is written by an AI; the direction, the testing a
 **Dirt Town: Character Skins Pack** adds **40 distinct 3D crew outfits** matching Dirt Town's realistic industrial, quarry, construction, heavy machinery, rescue, and expedition style — complete with an in-game **RU/EN Wardrobe (`F8`)** with category counters and full compatibility with **Mod Economy (`VERSION.dll`)** and **Dirt Town Radio (`WINMM.dll`)**.
 
 > **Required Game Build (`Staging 4`):** Requires the latest **`staging4`** test branch in Steam: right-click **Dirt Town** → **Properties...** → **Game Versions & Betas** → select **`staging4`** (*"The next build, before everyone gets it"*, no access code needed).
+
+### v1.2.1 — Wardrobe fixes
+Previous, Next and Random now stay in the current category, just like keyboard shortcuts. After switching back to the game, release held keys before pressing them again. Unsynced guests use vanilla outfits even beyond slot 3. The game loaded all 40 outfits alongside the other four mods. Keyboard and cursor behavior were tested with simulated inputs, not in a live co-op session.
 
 ### Key Features
 - **40 unique 3D character outfits across 4 categories:** every outfit has custom procedural 3D headgear (`head_01..40.skin`), custom 3D body gear with separate summer and winter clearances (`gear_01..40.skin` + `gear_01_w..40_w.skin`), and custom `1024×1024` PBR-baked workwear textures (flannel, puffer, pants, shorts, boots). All 4 vanilla outfits (`0..3`) remain untouched (**44 total outfits**).
@@ -71,7 +74,7 @@ Free and open source. The code is written by an AI; the direction, the testing a
 - **Recommended (1-click):** Download the plain-text **[`DirtTownModInstaller.bat`](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — verifies SHA-256 hashes, checks `staging4`, backs up saves automatically, and installs/updates in one click.
 - **Manual (GitHub Releases):**
   1. Switch **Dirt Town** to **`staging4`** in Steam.
-  2. Download `DirtTownCharacterSkins-v1.2.0-win64.zip` from **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** and copy **`dxgi.dll`** and the **`character_skins/`** folder next to **`dirttown.exe`**. *(Per Dirt Town Steam Workshop rules, `.dll` files are hosted on GitHub Releases rather than the Workshop.)*
+  2. Download `DirtTownCharacterSkins-v1.2.1-win64.zip` from **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** and copy **`dxgi.dll`** and the **`character_skins/`** folder next to **`dirttown.exe`**. *(Per Dirt Town Steam Workshop rules, `.dll` files are hosted on GitHub Releases rather than the Workshop.)*
   3. Launch the game and press **`F8`** to open the Wardrobe.
 
 ### Co-op Skin Sync & Uninstall
@@ -79,6 +82,7 @@ Free and open source. The code is written by an AI; the direction, the testing a
 - **Uninstall:** Delete `dxgi.dll`, the `character_skins/` folder, and optionally `character_skins_config.toml` from the game folder.
 
 ### Security & Transparency
+- Look up the exact DLL SHA-256 on [VirusTotal](https://www.virustotal.com/gui/home/search). Unsigned proxy DLLs can trigger heuristics. No online scan is implied by the offline tests.
 - **Minimal static imports:** `dxgi.dll` imports strictly **`KERNEL32.dll`** only (verified in CI by `test_character_skins.exe`). No obfuscation, no telemetry, no external network sockets.
 - **Dynamic runtime proxy (Windows 10 & 11):** All 20 standard `dxgi` exports are resolved dynamically at runtime via `GetSystemDirectoryW` + `LoadLibraryW` (outside `DllMain`) using x64 MASM tail-jump trampolines — full source is in [`src/dxgi_proxy.cpp`](src/dxgi_proxy.cpp), [`src/dxgi_trampolines.asm`](src/dxgi_trampolines.asm), and [`src/dxgi.def`](src/dxgi.def) (no hardcoded `C:\Windows\System32` forwarders, safe on Windows 10, Windows 11, and custom Windows drives). Some antivirus heuristics may flag unsigned proxy DLLs; every release is publicly built on GitHub Actions with **`SHA256SUMS.txt`** and cryptographic **SLSA Build Provenance** (`actions/attest-build-provenance@v2`).
 
@@ -93,7 +97,8 @@ cmake --build build
 - **[Dirt Town Mod Installer](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — Plain-text `.bat` installer & repair utility for all my Dirt Town mods.
 - **[Dirt Town: Mod Economy](https://steamcommunity.com/sharedfiles/filedetails/?id=3862247526)** — Paid Forward Station shop for modded machinery, Economy Panel, Sell, Test Drive & co-op sync.
 - **[Dirt Town Radio](https://steamcommunity.com/sharedfiles/filedetails/?id=3862616563)** — Synchronized in-cab Yandex Music radio for solo and co-op.
-- **[Mercedes-Benz G 350 d | Station Wagon 4.5 Pack](https://steamcommunity.com/sharedfiles/filedetails/?id=3862313240)** — Five detailed W464 G 350 d expedition & utility vehicles.
+- **[Dirt Town: Fast Load](https://steamcommunity.com/sharedfiles/filedetails/?id=3864281015)** — Caches workshop previews to speed up loading.
+- **[Mercedes-Benz G 350 d | Station Wagon 4.5 Pack](https://steamcommunity.com/sharedfiles/filedetails/?id=3862313240)** — Eight detailed W464 G 350 d expedition & utility vehicles.
 
 Copyright (c) 2026 druidqwerty. MIT License.
 
@@ -107,6 +112,9 @@ Copyright (c) 2026 druidqwerty. MIT License.
 
 > **Обязательный билд игры («Staging 4»):** требуется последняя тестовая ветка **`staging4`** в Steam: ПКМ по **Dirt Town** → **Свойства...** → **Версии и бета-версии** → выбрать **`staging4`** (*«The next build, before everyone gets it»*, код доступа не нужен).
 
+### v1.2.1 — Исправления Гардероба
+«Пред», «След» и «Случайный» теперь выбирают только из текущей категории, как и клавиатура. После возврата в игру отпустите зажатые клавиши и нажмите их снова. Гости без синхронизации получают стандартные костюмы и в слотах выше третьего. Игра загрузила все 40 образов вместе с остальными четырьмя модами. Клавиши и курсор проверяли на стенде, не в сетевой игре.
+
 ### Основные возможности
 - **40 уникальных 3D-скинов в 4 категориях** (Стройка — 10, Тяжёлая техника — 11, Специалисты — 10, Экспедиция — 9): каждый образ включает собственный 3D-головной убор (`head_01..40.skin`), 3D-экипировку для лета и зимы с раздельными зазорами (`gear_01..40.skin` и `gear_01_w..40_w.skin`) и `1024×1024` PBR-текстуры спецодежды (рубашка, куртка, штаны, шорты, ботинки). Все 4 ванильных скина сохраняются (**всего 44 образа**).
 - **100% процедурные 3D-ассеты без нейросетевых картинок и без файлов игры:** все **120 `.skin`-мешей** (`DIGS` v2, 74 кости скелета) и **320 `.png`-текстур** генерируются детерминированными скриптами Blender 5.3.0 + Python (`tools/`).
@@ -119,17 +127,19 @@ Copyright (c) 2026 druidqwerty. MIT License.
 - **Рекомендуемый способ (в 1 клик):** скачайте текстовый **[`DirtTownModInstaller.bat`](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — автоматическая проверка `staging4` и SHA-256, бэкап сейвов и безопасная установка/обновление.
 - **Вручную (GitHub Releases):**
   1. Переключите **Dirt Town** на ветку **`staging4`** в Steam.
-  2. Скачайте `DirtTownCharacterSkins-v1.2.0-win64.zip` из **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** и скопируйте **`dxgi.dll`** и папку **`character_skins/`** рядом с **`dirttown.exe`**. *(По правилам Мастерской Steam для Dirt Town файлы `.dll` размещаются на GitHub, а не в Workshop.)*
+  2. Скачайте `DirtTownCharacterSkins-v1.2.1-win64.zip` из **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** и скопируйте **`dxgi.dll`** и папку **`character_skins/`** рядом с **`dirttown.exe`**. *(По правилам Мастерской Steam для Dirt Town файлы `.dll` размещаются на GitHub, а не в Workshop.)*
   3. Запустите игру и нажмите **`F8`**, чтобы открыть Гардероб.
 
 ### Безопасность и прозрачность
-- **`dxgi.dll`** импортирует строго только системную **`KERNEL32.dll`** (проверяется в CI), без обфускации и без сетевых обращений. Все 20 экспортов `dxgi` динамически разрешаются в рантайме через `GetSystemDirectoryW` и x64 MASM-трамплины ([`src/dxgi_proxy.cpp`](src/dxgi_proxy.cpp), [`src/dxgi_trampolines.asm`](src/dxgi_trampolines.asm), [`src/dxgi.def`](src/dxgi.def)) — без зашитых путей `C:\Windows\System32` и с полной поддержкой Windows 10 и Windows 11.
+- Для проверки вставьте SHA-256 своей DLL в поиск [VirusTotal](https://www.virustotal.com/gui/home/search). Эвристика может сработать на неподписанную прокси-DLL. Онлайн-проверка в офлайн-тесты не входит.
+- **`dxgi.dll`** импортирует строго только системную **`KERNEL32.dll`** (проверяется в CI), без обфускации и без собственных сетевых соединений (кооп использует канал игры). Все 20 экспортов `dxgi` динамически разрешаются в рантайме через `GetSystemDirectoryW` и x64 MASM-трамплины ([`src/dxgi_proxy.cpp`](src/dxgi_proxy.cpp), [`src/dxgi_trampolines.asm`](src/dxgi_trampolines.asm), [`src/dxgi.def`](src/dxgi.def)) — без зашитых путей `C:\Windows\System32` и с полной поддержкой Windows 10 и Windows 11.
 - Каждый релиз публично собирается в GitHub Actions с `SHA256SUMS.txt` и криптографической аттестацией **SLSA Build Provenance** (`actions/attest-build-provenance@v2`).
 
 ### Мои моды для Dirt Town
 - **[Dirt Town Mod Installer](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — текстовый `.bat`-установщик и ремонт запуска для всех моих модов Dirt Town.
 - **[Dirt Town: Mod Economy](https://steamcommunity.com/sharedfiles/filedetails/?id=3862247526)** — экономика для модовой техники, панель настроек, продажа, тест-драйв и кооп-синхронизация.
 - **[Dirt Town Radio](https://steamcommunity.com/sharedfiles/filedetails/?id=3862616563)** — синхронизированное радио Яндекс Музыки в кабине для соло и коопа.
-- **[Mercedes-Benz G 350 d | Пак Station Wagon 4.5](https://steamcommunity.com/sharedfiles/filedetails/?id=3862313240)** — пять детальных версий W464 G 350 d.
+- **[Dirt Town: Fast Load](https://steamcommunity.com/sharedfiles/filedetails/?id=3864281015)** — Ускоряет загрузку за счёт кэша превью.
+- **[Mercedes-Benz G 350 d | Пак Station Wagon 4.5](https://steamcommunity.com/sharedfiles/filedetails/?id=3862313240)** — восемь детальных версий W464 G 350 d.
 
 Copyright (c) 2026 druidqwerty. Лицензия MIT.

@@ -410,7 +410,7 @@ bool Test4_ConfigRoundTripAndResolution() {
     EXPECT_TRUE(n > 0 && n < MAX_PATH, "GetTempPathW");
 
     const std::wstring testDir = std::wstring(tempRoot) + L"dtcs_test_" + std::to_wstring(GetCurrentProcessId());
-    CreateDirectoryW(testDir.c_str(), nullptr);
+    EXPECT_TRUE(CreateDirectoryW(testDir.c_str(), nullptr), "test directory must be new");
     const std::wstring cfgPath = testDir + L"\\character_skins_config.toml";
     const std::wstring tmpPath = cfgPath + L".tmp";
     TempDirCleanup cleanup{ testDir, { cfgPath, tmpPath } };
@@ -425,6 +425,19 @@ bool Test4_ConfigRoundTripAndResolution() {
     std::string err;
     EXPECT_TRUE(dtcs::SaveConfigToDir(testDir, orig, &err), "SaveConfigToDir atomic write");
     EXPECT_TRUE(GetFileAttributesW(tmpPath.c_str()) == INVALID_FILE_ATTRIBUTES, ".tmp file cleaned up after rename");
+
+    HANDLE sentinel = CreateFileW(tmpPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    EXPECT_TRUE(sentinel != INVALID_HANDLE_VALUE, "create unrelated temp file");
+    CloseHandle(sentinel);
+    EXPECT_TRUE(dtcs::SaveConfigToDir(testDir, orig, &err), "save despite existing .tmp");
+    EXPECT_TRUE(GetFileAttributesW(tmpPath.c_str()) != INVALID_FILE_ATTRIBUTES, "unrelated .tmp preserved");
+    HANDLE guard = CreateFileW(cfgPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    EXPECT_TRUE(guard != INVALID_HANDLE_VALUE, "lock destination against rename");
+    dtcs::Config changed = orig;
+    changed.selected_skin = "vanilla_2";
+    const bool overwritten = dtcs::SaveConfigToDir(testDir, changed, &err);
+    CloseHandle(guard);
+    EXPECT_TRUE(!overwritten && !err.empty(), "failed replace must report error and preserve original");
 
     dtcs::Config loaded{};
     EXPECT_TRUE(dtcs::LoadConfigFromDir(testDir, loaded, &err), "LoadConfigFromDir");
@@ -1744,6 +1757,112 @@ bool Test9_CoopSkinSyncCodecAndNetAob() {
     return true;
 }
 
+void IgnoreText(const dtcs::ui::PodVec4*, const char*, ...) {}
+
+bool Test10_WardrobeInput() {
+    using namespace dtcs::ui;
+    ToggleState key;
+    EXPECT_TRUE(!key.Update(true, VK_F8, false) && key.Update(true, VK_F8, true), "F8 edge");
+    EXPECT_TRUE(!key.Update(true, VK_F8, true) && !key.Update(false, VK_F8, false) &&
+                !key.Update(true, VK_F8, true), "held key on focus return");
+    EXPECT_TRUE(!key.Update(true, VK_F9, true) && !key.Update(true, VK_F9, false) &&
+                key.Update(true, VK_F9, true), "rebind while held");
+    uint8_t io[256]{};
+    int suppress = 0;
+    RequestWardrobeCapture(io, true, false, suppress);
+    EXPECT_TRUE(io[0xC8] && io[0xCA] && !io[0x71], "capture without forcing software cursor");
+    RequestWardrobeCapture(io, false, false, suppress);
+    EXPECT_TRUE(io[0xC8] && io[0xCA], "preserve capture requested by Economy");
+    suppress = 2;
+    for (int i = 0; i < 3; ++i) {
+        std::memset(io, 0, sizeof(io)); // simulate ImGui::NewFrame
+        RequestWardrobeCapture(io, false, i == 0, suppress);
+        EXPECT_TRUE(io[0xC8] == (i == 0) && io[0xCA] == (i < 2), "Esc suppression expires after two frames");
+    }
+    static uint8_t fakeIo[256]{};
+    static const char* click = nullptr;
+    const PodVec2 size{1920, 1080};
+    std::memcpy(fakeIo + 8, &size, sizeof(size));
+    WardrobeContext ctx{};
+    auto& api = ctx.imgui;
+    api.get_io = []() -> void* { return fakeIo; };
+    api.begin = [](const char*, bool*, int) { return true; };
+    api.end = []() {};
+    api.button = [](const char* label, const PodVec2*) { return click && std::strstr(label, click); };
+    api.same_line = [](float, float) {};
+    api.text_colored = IgnoreText;
+    api.push_style_color_u32 = [](int, uint32_t) {};
+    api.pop_style_color = [](int) {};
+    api.set_next_window_pos = [](const PodVec2*, int, const PodVec2*) {};
+    api.set_next_window_size = [](const PodVec2*, int) {};
+    dtcs::SkinsCatalog cat;
+    cat.skins.resize(3);
+    cat.skins[0].category = cat.skins[2].category = "construction";
+    cat.skins[1].category = "heavy_machinery";
+    ctx.catalog = &cat;
+    ctx.total_outfits = 7;
+    ctx.avatar_injected = true;
+    int selected = -1;
+    ctx.user = &selected;
+    ctx.on_select_outfit = [](void* user, int idx, bool) { *static_cast<int*>(user) = idx; };
+    ResetUiState();
+    SetPanelOpen(true);
+    ctx.nav.next_cat = ctx.nav.next_skin = true;
+    RenderWardrobeOverlay(ctx);
+    EXPECT_TRUE(selected == 4, "keyboard enters filtered category");
+    ctx.nav = {};
+    ctx.active_outfit_index = selected;
+    click = "##dtcs_next";
+    RenderWardrobeOverlay(ctx);
+    EXPECT_TRUE(selected == 6, "mouse skips nonmatching row");
+    click = "##dtcs_rnd";
+    selected = -1;
+    RenderWardrobeOverlay(ctx);
+    EXPECT_TRUE(selected == 6, "random button stays in category without repeating");
+    click = nullptr;
+    ctx.nav.next_cat = ctx.nav.random = true;
+    RenderWardrobeOverlay(ctx);
+    EXPECT_TRUE(selected == 5, "R selects singleton");
+    selected = -1;
+    RenderWardrobeOverlay(ctx);
+    EXPECT_TRUE(selected == -1, "R ignores empty category");
+    ResetUiState();
+    std::puts("PASS: Test 10 (focus, capture, Esc, filtered mouse and keyboard via mock ImGui)");
+    return true;
+}
+
+bool Test11_SessionBoundaries() {
+    using namespace dtcs::sync;
+    int first{}, second{};
+    EXPECT_TRUE(CanApplySnapshot(&first, &first, nullptr) && !CanApplySnapshot(&first, nullptr, &first) &&
+                !CanApplySnapshot(&first, &second, nullptr) && !CanApplySnapshot(&first, &first, &first), "late snapshot after Bye");
+    const dtcs::CoopGameSnapshot host{true, true, true, 0, 43};
+    for (int slot = 1; slot < 64; ++slot) {
+        EXPECT_EQ_U64(dtcs::ResolveOutfitForSlot(slot, 23, 44, host), 1 + (slot - 1) % 3, "unsynced guests remain vanilla");
+    }
+    EXPECT_TRUE(EncodeClientSkinAnnounce(0, "road").empty(), "guest cannot announce host slot");
+    EXPECT_TRUE(EncodeHostSkinSnapshot({{1, "road"}}).empty(), "host required");
+    EXPECT_TRUE(EncodeHostSkinSnapshot({{0, "road"}, {0, "other"}}).empty(), "duplicate slot");
+    std::vector<SkinSlotEntry> large;
+    for (int i = 0; i < 64; ++i) large.push_back({i, std::string(64, 'a')});
+    EXPECT_TRUE(EncodeHostSkinSnapshot(large).empty(), "never send a truncated authoritative snapshot");
+    for (uint8_t slot : {uint8_t{0}, uint8_t{2}}) {
+        auto bytes = EncodeHostSkinSnapshot({{0, "road"}, {2, "other"}});
+        bytes[12] = slot == 0 ? 0 : 1;
+        bytes[22] = slot;
+        auto payload = bytes;
+        payload.erase(payload.begin() + 8, payload.begin() + 12);
+        const auto crc = ComputeCrc32(payload.data(), payload.size());
+        std::memcpy(bytes.data() + 8, &crc, sizeof(crc));
+        SkinSyncPacket packet;
+        std::string error;
+        EXPECT_TRUE(!DecodeSkinSyncPacket(bytes.data(), bytes.size(), packet, &error) && packet.entries.empty() &&
+                    error.find("CRC") == std::string::npos, "reject valid CRC but ambiguous snapshot");
+    }
+    std::puts("PASS: Test 11 (session boundaries, full snapshots, vanilla fallback)");
+    return true;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -1773,6 +1892,8 @@ int wmain(int argc, wchar_t** argv) {
     Test7_V111AdaptiveWardrobeLayoutAndScaling();
     Test8_CoopOutfitResolutionAndPatch();
     Test9_CoopSkinSyncCodecAndNetAob();
+    Test10_WardrobeInput();
+    Test11_SessionBoundaries();
 
     if (g_failures > 0) {
         std::fprintf(stderr, "\nTOTAL FAILURES: %d\n", g_failures);

@@ -70,16 +70,16 @@ jobs:
           with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
               zf.write("build/dxgi.dll", "dxgi.dll")
               skins_dir = pathlib.Path("assets/character_skins")
-              if not skins_dir.is_dir():
-                  skins_dir = pathlib.Path("character_skins")
-              if skins_dir.is_dir():
-                  for p in sorted(skins_dir.rglob("*")):
-                      if p.is_file():
-                          arcname = "character_skins/" + p.relative_to(skins_dir).as_posix()
-                          zf.write(p, arcname)
-              for extra in ("README.md", "LICENSE"):
-                  if os.path.isfile(extra):
-                      zf.write(extra, extra)
+              zf.write(skins_dir / "skins.toml", "character_skins/skins.toml")
+              for ext, expected in (("skin", 120), ("png", 320)):
+                  files = sorted(skins_dir.glob("*." + ext))
+                  if len(files) != expected:
+                      raise ValueError(f"Expected {expected} .{ext} files, got {len(files)}")
+                  for p in files:
+                      zf.write(p, "character_skins/" + p.name)
+              zf.write("README.md", "README.md")
+              zf.write("LICENSE", "LICENSE")
+              zf.write("third_party/minhook/LICENSE.txt", "MinHook.LICENSE.txt")
 
           lines = []
           entries = [
@@ -118,7 +118,7 @@ jobs:
             build/${{ env.DLL_NAME }}
 
       - name: Publish GitHub Release on version tags
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
@@ -128,14 +128,5 @@ jobs:
           $tag = "${{ steps.pkg.outputs.tag }}"
           $zip = "${{ steps.pkg.outputs.zip_path }}"
           $notesFile = "docs/RELEASE_$tag.md"
-          $PSNativeCommandUseErrorActionPreference = $false
-          gh release view $tag *> $null
-          $releaseExists = ($LASTEXITCODE -eq 0)
-          $PSNativeCommandUseErrorActionPreference = $true
-          if ($releaseExists) {
-            gh release upload $tag $zip dist/SHA256SUMS.txt --clobber
-          } elseif (Test-Path $notesFile) {
-            gh release create $tag $zip dist/SHA256SUMS.txt --title "Dirt Town: Character Skins Pack $tag" --notes-file $notesFile
-          } else {
-            gh release create $tag $zip dist/SHA256SUMS.txt --title "Dirt Town: Character Skins Pack $tag" --generate-notes
-          }
+          if (-not (Test-Path -LiteralPath $notesFile -PathType Leaf)) { throw "Missing release notes: $notesFile" }
+          gh release create $tag $zip dist/SHA256SUMS.txt --verify-tag --title "Dirt Town: Character Skins Pack $tag" --notes-file $notesFile

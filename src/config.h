@@ -38,7 +38,7 @@ std::string NormalizeLanguage(std::string_view lang);
 std::string NormalizeToggleKey(std::string_view key);
 int ToggleKeyToVk(std::string_view key);
 
-// Maps `selected_skin` ("vanilla_0".."vanilla_3", skin id, or numeric index "0".."23") to outfit index.
+// Maps `selected_skin` ("vanilla_0".."vanilla_3", skin id, or numeric index "0".."43") to outfit index.
 int ResolveSelectedOutfitIndex(const Config& cfg, const SkinsCatalog& catalog);
 
 // Maps outfit index (0..3+N) back to canonical skin identifier ("vanilla_0".."vanilla_3" or skin.id).

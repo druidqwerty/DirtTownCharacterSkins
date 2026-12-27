@@ -76,7 +76,11 @@ def resolve_dtskins_path(assets_dir: Path, virt_path: str) -> Path:
     prefix = "avatar/dtskins/"
     if not virt_path.startswith(prefix):
         raise ValueError(f"Expected avatar/dtskins/ prefix, got: {virt_path}")
-    return assets_dir / virt_path[len(prefix) :]
+    name = virt_path[len(prefix) :]
+    # Official pack is flat. Reject path aliases before touching the filesystem.
+    if not re.fullmatch(r"[A-Za-z0-9_-]+[.](skin|png)", name):
+        raise ValueError(f"Invalid pack filename: {name!r}")
+    return assets_dir / name
 
 
 def main() -> int:
@@ -107,8 +111,9 @@ def main() -> int:
 
     for i, s in enumerate(skins, 1):
         sid = s.get("id", "")
-        if not sid:
-            errors.append(f"Skin #{i} missing id")
+        if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid):
+            errors.append(f"Skin #{i} invalid or missing id")
+            continue
         elif sid in seen_ids:
             errors.append(f"Duplicate skin id: {sid}")
         seen_ids.add(sid)
@@ -192,6 +197,7 @@ def main() -> int:
             continue
         if int(idx.max()) >= vcnt:
             errors.append(f"{sf.name}: index out of bounds ({idx.max()} >= {vcnt})")
+            continue
 
         pos = v["pos"]
         nrm = v["nrm"]
@@ -240,6 +246,10 @@ def main() -> int:
 
     # Validate every PNG file
     png_files = sorted(args.assets_dir.glob("*.png"))
+    for label, actual, refs in (("mesh", skin_files, ref_skins), ("texture", png_files, ref_pngs)):
+        if set(actual) != refs:
+            errors.append(f"{label} inventory mismatch: {len(set(actual) - refs)} unreferenced, "
+                          f"{len(refs - set(actual))} missing or wrong extension")
     for pf in png_files:
         try:
             with Image.open(pf) as im:
@@ -248,6 +258,8 @@ def main() -> int:
                 w, h = im.size
                 if w > 2048 or h > 2048 or w < 64 or h < 64:
                     errors.append(f"{pf.name}: invalid dimensions {w}x{h}")
+                if im.format != "PNG":
+                    errors.append(f"{pf.name}: not a PNG")
                 if im.mode not in ("RGB", "RGBA"):
                     errors.append(f"{pf.name}: unexpected PNG mode {im.mode}")
         except Exception as e:

@@ -34,6 +34,11 @@ struct SkinSyncPacket {
     std::vector<SkinSlotEntry> entries;
 };
 
+// Reject queued snapshots after Bye/leave even if the host peer flag is still set.
+inline bool CanApplySnapshot(const void* incoming, const void* active, const void* bye) {
+    return incoming && incoming == active && incoming != bye;
+}
+
 // Standard IEEE 802.3 CRC32 (polynomial 0xEDB88320).
 uint32_t ComputeCrc32(const uint8_t* data, size_t len);
 
@@ -45,8 +50,7 @@ bool IsValidSyncSkinId(std::string_view skinId);
 std::vector<uint8_t> EncodeClientSkinAnnounce(int32_t localSlot, std::string_view skinId);
 
 // Encodes a Host -> Guest(s) authoritative skin table snapshot (opcode 0x7D, kind=2).
-// Entries with invalid slot (< 0 or >= kMaxSkinSyncSlots) or invalid skin_id are skipped;
-// returns empty vector if no valid entries remain.
+// Requires unique slots including host 0. Never publish a partial table.
 std::vector<uint8_t> EncodeHostSkinSnapshot(const std::vector<SkinSlotEntry>& entries);
 
 // Validates and decodes an incoming 0x7D co-op skin sync frame.

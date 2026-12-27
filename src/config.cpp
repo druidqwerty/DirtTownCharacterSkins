@@ -369,14 +369,15 @@ bool SaveConfigToDir(const std::wstring& gameDir, const Config& cfg, std::string
 
     const std::string text = SerializeConfigToml(cfg);
     const std::wstring dstPath = gameDir + L"\\character_skins_config.toml";
-    const std::wstring tmpPath = dstPath + L".tmp";
+    const std::wstring tmpPath = dstPath + L".tmp." + std::to_wstring(GetCurrentProcessId()) +
+                                 L"." + std::to_wstring(GetCurrentThreadId()) + L"." + std::to_wstring(GetTickCount64());
 
     HANDLE h = CreateFileW(
         tmpPath.c_str(),
         GENERIC_WRITE,
         0,
         nullptr,
-        CREATE_ALWAYS,
+        CREATE_NEW,
         FILE_ATTRIBUTE_NORMAL,
         nullptr
     );
@@ -434,7 +435,7 @@ int ResolveSelectedOutfitIndex(const Config& cfg, const SkinsCatalog& catalog) {
         }
     }
 
-    // Numeric index fallback ("0" .. "23")
+    // Numeric index fallback ("0" .. "43")
     int numericIdx = 0;
     if (ParseNonNegInt(sel, numericIdx)) {
         return std::clamp(numericIdx, 0, totalOutfits - 1);

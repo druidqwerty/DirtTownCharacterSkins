@@ -1,5 +1,6 @@
 #pragma once
 
+#include "config.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -37,7 +38,7 @@ inline bool IsCoopGuest(const CoopGameSnapshot& snap) {
 //   1. Local player's own slot (`localSlot`): ALWAYS uses `activeOutfitIndex` immediately.
 //   2. Remote peer slot with a synced skin from 0x7D (`syncedRemoteOutfit >= 0`): uses `syncedRemoteOutfit`.
 //   3. Unsynced Host slot (`slot == 0` on a guest screen): vanilla outfit `0`.
-//   4. Unsynced remote guest slot (`slot > 0`): vanilla deterministic `((slot - 1) % engineAltCount) + 1`.
+//   4. Unsynced remote guest slot (`slot > 0`): vanilla deterministic `((slot - 1) % vanillaAltCount) + 1`.
 inline int32_t ResolveOutfitForSlot(
     int32_t slot,
     int32_t activeOutfitIndex,
@@ -78,10 +79,11 @@ inline int32_t ResolveOutfitForSlot(
         return 0;
     }
 
-    if (engineAltCount <= 0) {
+    const int32_t vanillaAltCount = (std::min)(safeMax, kVanillaOutfitCount - 1);
+    if (vanillaAltCount <= 0) {
         return 0;
     }
-    return ((slot - 1) % engineAltCount) + 1;
+    return ((slot - 1) % vanillaAltCount) + 1;
 }
 
 // Value to synchronize into dirttown.exe's global g_local_outfit variable.
