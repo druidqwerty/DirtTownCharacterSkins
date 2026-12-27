@@ -1,4 +1,4 @@
-[![Support on Boosty](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/baec6e08084ca067fe44e9e6da0fde03a704ab43/docs/banner.png)](https://boosty.to/lrgpp)
+[![Support on Boosty](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/21b189542f765dcfb72520812d522a53985c4cfe/docs/banner.png)](https://boosty.to/lrgpp)
 
 Free and open source. The code is written by an AI; the direction, the testing and the time are mine. If the mod made your game better: [support on Boosty](https://boosty.to/lrgpp).
 

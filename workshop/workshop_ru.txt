@@ -1,6 +1,6 @@
 title=Dirt Town: Набор скинов персонажей (40 3D-образов + Гардероб F8) [Гайд • GitHub]
 visibility=public
-description=[url=https://boosty.to/lrgpp][img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/baec6e08084ca067fe44e9e6da0fde03a704ab43/docs/banner.png[/img][/url]
+description=[url=https://boosty.to/lrgpp][img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/21b189542f765dcfb72520812d522a53985c4cfe/docs/banner-ru.png[/img][/url]
 description=Бесплатно, исходники открыты. Код пишет нейросеть, а с меня — постановка задач, тесты и время. Если мод сделал игру лучше: [url=https://boosty.to/lrgpp]поддержать на Boosty[/url].
 description=
 description=[h1]Dirt Town: Набор скинов персонажей — 40 3D-образов (v1.2.0)[/h1]
