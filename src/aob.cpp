@@ -342,45 +342,57 @@ bool ResolveCoreTargetsFromText(
         return false;
     }
 
-    // 1. read_asset (RVA 0x1358d90): bool __fastcall(const LibstdcxxString* path, LibstdcxxString* outBytes)
+    // 1. read_asset (RVA 0x12768f0): bool __fastcall(const LibstdcxxString* path, LibstdcxxString* outBytes)
+    //    NOTE: staging5 contains a duplicate twin at RVA 0x1276af0 with identical instructions except
+    //    relative call displacements shifted by -0x200. Keeping the first `call get_pack_ptr` disp32
+    //    (`E8 F3 85 FF FF`) concrete uniquely selects 0x12768f0 (31 callers) and rejects 0x1276af0.
     static constexpr int16_t kPatReadAsset[] = {
-        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
-        0x55, 0x57, 0x56, 0x53,
-        0x48, 0x81, 0xEC, 0x28, 0x04, 0x00, 0x00,
-        0x48, 0x8D, 0xBC, 0x24, 0x80, 0x00, 0x00, 0x00,
-        0x49, 0x89, 0xCC,
-        0x48, 0x8D, 0x74, 0x24, 0x70,
-        0x48, 0x89, 0xD3
+        0x41, 0x56, 0x55, 0x57, 0x56, 0x53,
+        0x48, 0x83, 0xC4, 0x80,
+        0x48, 0x8D, 0x7C, 0x24, 0x70,
+        0xC6, 0x44, 0x24, 0x70, 0x00,
+        0x48, 0x89, 0xCE,
+        0x48, 0x89, 0xD3,
+        0x48, 0x89, 0x7C, 0x24, 0x60,
+        0x48, 0xC7, 0x44, 0x24, 0x68, 0x00, 0x00, 0x00, 0x00,
+        0xE8, 0xF3, 0x85, 0xFF, 0xFF,
+        0x48, 0x85, 0xC0,
+        0x74, 0x56,
+        0x48, 0x8B, 0x56, 0x08,
+        0x48, 0x8B, 0x0E,
+        0x4C, 0x8D, 0x44, 0x24, 0x60,
+        0xE8, W, W, W, W,
+        0x84, 0xC0,
+        0x74, 0x41
     };
 
-    // 2. asset_exists (RVA 0x1355f00): bool __fastcall(const LibstdcxxString* path)
-    // Distinguishes from sibling 0x1355d60 via final `test rax, rax; setne bl` (`48 85 C0 0F 95 C3`).
+    // 2. asset_exists (RVA 0x1276cf0): bool __fastcall(const LibstdcxxString* path)
+    //    staging5 dropped `push rdi`, switched to `sub rsp, 0x98`, and uses `rsi` for SSO buffer.
     static constexpr int16_t kPatAssetExists[] = {
-        0x57, 0x56, 0x53, 0x48, 0x81, 0xEC, 0x90, 0x00, 0x00, 0x00,
-        0x48, 0x8D, 0x7C, 0x24, 0x50,
-        0xC6, 0x44, 0x24, 0x50, 0x00,
+        0x56, 0x53, 0x48, 0x81, 0xEC, 0x98, 0x00, 0x00, 0x00,
+        0x48, 0x8D, 0x74, 0x24, 0x50,
         0x48, 0x89, 0xCB,
-        0x48, 0x8D, 0x74, 0x24, 0x40,
-        0x48, 0x89, 0x7C, 0x24, 0x40,
+        0xC6, 0x44, 0x24, 0x50, 0x00,
+        0x48, 0x89, 0x74, 0x24, 0x40,
         0x48, 0xC7, 0x44, 0x24, 0x48, 0x00, 0x00, 0x00, 0x00,
         0xE8, W, W, W, W,
         0x48, 0x8B, 0x0B,
         0x48, 0x8B, 0x53, 0x08,
         0x48, 0x85, 0xC0,
-        0x74, 0x55,
-        0x49, 0x89, 0xF0,
+        0x74, 0x53,
+        0x4C, 0x8D, 0x44, 0x24, 0x40,
         0xE8, W, W, W, W,
         0x84, 0xC0,
-        0x0F, 0x84, 0xF5, 0x00, 0x00, 0x00,
+        0x0F, 0x84, 0xE9, 0x00, 0x00, 0x00,
         0xE8, W, W, W, W,
-        0x48, 0x89, 0xF2,
+        0x48, 0x8D, 0x54, 0x24, 0x40,
         0x48, 0x89, 0xC1,
         0xE8, W, W, W, W,
         0x48, 0x85, 0xC0,
         0x0F, 0x95, 0xC3
     };
 
-    // 3. emit_garments (RVA 0x0ddf660) -> RIP-relative `8B 05 <disp32>` at +0x2C -> g_local_outfit (RVA 0x1fe0678)
+    // 3. emit_garments (RVA 0x0d6a050) -> RIP-relative `8B 05 <disp32>` at +0x2C -> g_local_outfit (RVA 0x1e41938)
     static constexpr int16_t kPatEmitGarments[] = {
         0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
         0x55, 0x57, 0x56, 0x53,
@@ -399,7 +411,8 @@ bool ResolveCoreTargetsFromText(
     };
     constexpr size_t kEmitGarmentsOutfitMovOff = 0x2C;
 
-    // 4. Second read of g_local_outfit (RVA 0x0e036c4) for independent cross-check
+    // 4. Optional second read of g_local_outfit (legacy staging4 inlined seated-walker site).
+    //    Absent in staging5 where GCC no longer inlines emit_garments (all 5 paths call it directly).
     static constexpr int16_t kPatLocalOutfitRef2[] = {
         0x8B, 0x84, 0x24, 0x80, 0x00, 0x00, 0x00,
         0x85, 0xC0,
@@ -413,7 +426,7 @@ bool ResolveCoreTargetsFromText(
     };
     constexpr size_t kLocalOutfitRef2MovOff = 0x0F;
 
-    // 5. game_operator_new (RVA 0x1c974d0): libstdc++ operator new(size_t)
+    // 5. game_operator_new (RVA 0x1b24ce0): libstdc++ operator new(size_t)
     static constexpr int16_t kPatGameOperatorNew[] = {
         0x53, 0x48, 0x83, 0xEC, 0x20,
         0xB8, 0x01, 0x00, 0x00, 0x00,
@@ -432,7 +445,7 @@ bool ResolveCoreTargetsFromText(
         0xEB, 0xDF
     };
 
-    // 6. std_string_dtor (RVA 0x1c4e810) + 7. game_operator_delete (RVA 0x1c97450) via E9 at +0x0F
+    // 6. std_string_dtor (RVA 0x1af13b0) + 7. game_operator_delete (RVA 0x1b24c60) via E9 at +0x0F
     static constexpr int16_t kPatStdStringDtor[] = {
         0x48, 0x8B, 0x01, 0x48, 0x83, 0xC1, 0x10, 0x48,
         0x39, 0xC8, 0x74, 0x0C, 0x48, 0x89, 0xC1, 0xE9,
@@ -460,7 +473,10 @@ bool ResolveCoreTargetsFromText(
     if (!FindUniqueInRange(textBytes, textSize, 0, textSize, kPatEmitGarments, "emit_garments", emitGarmentsOff, diagOut)) {
         return false;
     }
-    if (!FindUniqueInRange(textBytes, textSize, 0, textSize, kPatLocalOutfitRef2, "g_local_outfit.ref2", outfitRef2Off, diagOut)) {
+    std::string ref2Diag;
+    const bool hasOutfitRef2 = FindUniqueInRange(textBytes, textSize, 0, textSize, kPatLocalOutfitRef2, "g_local_outfit.ref2", outfitRef2Off, &ref2Diag);
+    if (!hasOutfitRef2 && ref2Diag.find("ambiguous") != std::string::npos) {
+        SetDiag(diagOut, ref2Diag.c_str());
         return false;
     }
     if (!FindUniqueInRange(textBytes, textSize, 0, textSize, kPatGameOperatorNew, "game_operator_new", opNewOff, diagOut)) {
@@ -471,24 +487,26 @@ bool ResolveCoreTargetsFromText(
     }
 
     uintptr_t outfitVA1 = 0;
-    uintptr_t outfitVA2 = 0;
     if (!MatchBytes(textBytes, textSize, emitGarmentsOff + kEmitGarmentsOutfitMovOff,
                     kExpectedMovEaxRip, sizeof(kExpectedMovEaxRip)) ||
         !DecodeRipRelative(textBytes, textSize, textVA, emitGarmentsOff + kEmitGarmentsOutfitMovOff, 2, 6, outfitVA1)) {
         SetDiag(diagOut, "emit_garments: failed to decode g_local_outfit RIP-relative disp32");
         return false;
     }
-    if (!MatchBytes(textBytes, textSize, outfitRef2Off + kLocalOutfitRef2MovOff,
-                    kExpectedMovEaxRip, sizeof(kExpectedMovEaxRip)) ||
-        !DecodeRipRelative(textBytes, textSize, textVA, outfitRef2Off + kLocalOutfitRef2MovOff, 2, 6, outfitVA2)) {
-        SetDiag(diagOut, "g_local_outfit.ref2: failed to decode RIP-relative disp32");
-        return false;
-    }
-    if (outfitVA1 != outfitVA2) {
-        SetDiagFmt(diagOut, "g_local_outfit cross-check mismatch (0x%llx vs 0x%llx)",
-                   static_cast<unsigned long long>(outfitVA1),
-                   static_cast<unsigned long long>(outfitVA2));
-        return false;
+    if (hasOutfitRef2) {
+        uintptr_t outfitVA2 = 0;
+        if (!MatchBytes(textBytes, textSize, outfitRef2Off + kLocalOutfitRef2MovOff,
+                        kExpectedMovEaxRip, sizeof(kExpectedMovEaxRip)) ||
+            !DecodeRipRelative(textBytes, textSize, textVA, outfitRef2Off + kLocalOutfitRef2MovOff, 2, 6, outfitVA2)) {
+            SetDiag(diagOut, "g_local_outfit.ref2: failed to decode RIP-relative disp32");
+            return false;
+        }
+        if (outfitVA1 != outfitVA2) {
+            SetDiagFmt(diagOut, "g_local_outfit cross-check mismatch (0x%llx vs 0x%llx)",
+                       static_cast<unsigned long long>(outfitVA1),
+                       static_cast<unsigned long long>(outfitVA2));
+            return false;
+        }
     }
 
     uintptr_t opDeleteVA = 0;
@@ -511,45 +529,44 @@ bool ResolveCoreTargetsFromText(
 
     // Opportunistic dynamic resolution of co-op avatar targets (gracefully skipped if absent
     // in synthetic minimal core-only images; required & asserted against live dirttown.exe):
-    //   - kPatCoopRoleJoin (RVA 0x0bc1d40):
-    //       +0x0D (uint32_t): NetSession + local_player_id_off (0x00a8)
-    //       +0x16 (uint32_t): Game + local_player_id_off       (0x11b34)
-    //       +0x21 (uint32_t): Game + in_multiplayer_off        (0x121e0)
-    //       +0x29 (uint32_t): NetSession + is_host_off         (0x1bbc)
-    //       +0x2F (uint32_t): Game + is_net_host_off           (0x11a60)
-    //   - kPatCoopPlayerSlot (RVA 0x0e06095):
-    //       +0x0D (uint32_t): Game + local_player_id_off       (0x11b34, independent cross-check!)
-    //   - Independent dual cross-check of Game + num_alt_outfits_off (0x11418) via:
-    //       1) emit_garments + 0x26 (`jne rel32` -> `jle <xor r14d, r14d>; mov r9, [rdi + off]; test r9, r9`)
-    //       2) g_local_outfit.ref2 + 0x09 (`jne rel32` -> `jle rel32; mov rcx, [rsi + off]; test rcx, rcx`)
+    //   - kPatCoopRoleJoin (RVA 0x0b5cc60; r12=NetSession*, rbx=Game*):
+    //       +0x0F (uint32_t): NetSession + local_player_id_off (0x00a8)
+    //       +0x18 (uint32_t): Game + local_player_id_off       (0x11b14)
+    //       +0x23 (uint32_t): Game + in_multiplayer_off        (0x121c0)
+    //       +0x2D (uint32_t): NetSession + is_host_off         (0x1ba4)
+    //       +0x33 (uint32_t): Game + is_net_host_off           (0x11a28)
+    //   - kPatCoopPlayerSlot (RVA 0x0d92f1d; r15=Game*, rbx=slot):
+    //       +0x16 (uint32_t): Game + local_player_id_off       (0x11b14, independent cross-check!)
+    //   - Game + num_alt_outfits_off (0x113c8) from emit_garments + 0x26 (`jne rel32` -> `jle <xor r14d, r14d>; mov r9, [rdi + off]; test r9, r9`).
+    //   - Optional cross-check & inlined_outfit_patch when kPatLocalOutfitRef2 is present (absent in staging5).
     static constexpr int16_t kPatCoopRoleJoin[] = {
-        0x48, 0x89, 0xF2, 0x48, 0x89, 0xD9, 0xE8, W, W, W, W,
-        0x8B, 0x83, W, W, W, W,
-        0x48, 0x89, 0xF1,
-        0x89, 0x86, W, W, W, W,
+        0x48, 0x89, 0xDA, 0x4C, 0x89, 0xE1, 0xE8, W, W, W, W,
+        0x41, 0x8B, 0x84, 0x24, W, W, W, W,
+        0x48, 0x89, 0xD9,
+        0x89, 0x83, W, W, W, W,
         0xE8, W, W, W, W,
-        0xC6, 0x86, W, W, W, W, 0x01,
-        0x0F, 0xB6, 0x83, W, W, W, W,
-        0x88, 0x86, W, W, W, W
+        0xC6, 0x83, W, W, W, W, 0x01,
+        0x41, 0x0F, 0xB6, 0x84, 0x24, W, W, W, W,
+        0x88, 0x83, W, W, W, W
     };
-    constexpr size_t kRoleJoinNetLocalPlayerOff  = 0x0D;
-    constexpr size_t kRoleJoinGameLocalPlayerOff = 0x16;
-    constexpr size_t kRoleJoinGameInMpOff        = 0x21;
-    constexpr size_t kRoleJoinNetIsHostOff       = 0x29;
-    constexpr size_t kRoleJoinGameIsNetHostOff   = 0x2F;
+    constexpr size_t kRoleJoinNetLocalPlayerOff  = 0x0F;
+    constexpr size_t kRoleJoinGameLocalPlayerOff = 0x18;
+    constexpr size_t kRoleJoinGameInMpOff        = 0x23;
+    constexpr size_t kRoleJoinNetIsHostOff       = 0x2D;
+    constexpr size_t kRoleJoinGameIsNetHostOff   = 0x33;
 
     static constexpr int16_t kPatCoopPlayerSlot[] = {
-        0x48, 0x8B, 0x86, W, W, W, W,
-        0x46, 0x8B, 0x04, 0xA8,
-        0x8B, 0x86, W, W, W, W,
-        0x41, 0x39, 0xC0,
+        0x49, 0x8B, 0x87, W, W, W, W,
+        0x48, 0x8D, 0x14, 0x9D, 0x00, 0x00, 0x00, 0x00,
+        0x44, 0x8B, 0x0C, 0x98,
+        0x45, 0x3B, 0x8F, W, W, W, W,
         0x0F, 0x84, W, W, W, W,
-        0x48, 0x8B, 0x86, W, W, W, W,
-        0x42, 0x80, 0x3C, 0x28, 0x00,
-        0x74, W,
-        0x80, 0xBE, W, W, W, W, 0x00
+        0x49, 0x8B, 0x87, W, W, W, W,
+        0x80, 0x3C, 0x18, 0x00,
+        0x0F, 0x84, W, W, W, W,
+        0x41, 0x80, 0xBF, W, W, W, W, 0x00
     };
-    constexpr size_t kCoopSlotLocalPlayerOff = 0x0D;
+    constexpr size_t kCoopSlotLocalPlayerOff = 0x16;
     constexpr size_t kEmitGarmentsJneOff = 0x26;
     constexpr size_t kOutfitRef2JneOff = 0x09;
     static constexpr uint8_t kExpectedJneNear[2] = { 0x0F, 0x85 };
@@ -563,9 +580,7 @@ bool ResolveCoreTargetsFromText(
     size_t coopRoleOff = 0;
     size_t coopSlotOff = 0;
     std::string coopDiag;
-    if (outfitRef2Off + kInlinedOutfitPatchBytes <= textSize &&
-        VerifyInlinedOutfitOriginalBytes(textBytes + outfitRef2Off) &&
-        FindUniqueInRange(textBytes, textSize, 0, textSize, kPatCoopRoleJoin, "coop_role_join", coopRoleOff, &coopDiag) &&
+    if (FindUniqueInRange(textBytes, textSize, 0, textSize, kPatCoopRoleJoin, "coop_role_join", coopRoleOff, &coopDiag) &&
         FindUniqueInRange(textBytes, textSize, 0, textSize, kPatCoopPlayerSlot, "coop_player_slot", coopSlotOff, &coopDiag)) {
         uint32_t netLocalPlayerOff = 0;
         uint32_t localPlayerOff1 = 0;
@@ -574,11 +589,8 @@ bool ResolveCoreTargetsFromText(
         uint32_t netIsHostOff = 0;
         uint32_t isNetHostOff = 0;
         uintptr_t emitAltVA = 0;
-        uintptr_t ref2AltVA = 0;
         size_t emitAltOff = 0;
-        size_t ref2AltOff = 0;
         uint32_t numAltOff1 = 0;
-        uint32_t numAltOff2 = 0;
 
         bool coopOk =
             ReadU32LE(textBytes, textSize, coopRoleOff + kRoleJoinNetLocalPlayerOff, netLocalPlayerOff) &&
@@ -594,15 +606,25 @@ bool ResolveCoreTargetsFromText(
             textBytes[emitAltOff] == 0x7Eu &&
             MatchBytes(textBytes, textSize, emitAltOff + 2, kExpectedMovR9Rdi, sizeof(kExpectedMovR9Rdi)) &&
             ReadU32LE(textBytes, textSize, emitAltOff + 5, numAltOff1) &&
-            MatchBytes(textBytes, textSize, emitAltOff + 9, kExpectedTestR9, sizeof(kExpectedTestR9)) &&
-            MatchBytes(textBytes, textSize, outfitRef2Off + kOutfitRef2JneOff, kExpectedJneNear, sizeof(kExpectedJneNear)) &&
-            DecodeRipRelative(textBytes, textSize, textVA, outfitRef2Off + kOutfitRef2JneOff, 2, 6, ref2AltVA) &&
-            VAInText(ref2AltVA, textVA, textSize, ref2AltOff) &&
-            ref2AltOff + 16 <= textSize &&
-            MatchBytes(textBytes, textSize, ref2AltOff, kExpectedJleNear, sizeof(kExpectedJleNear)) &&
-            MatchBytes(textBytes, textSize, ref2AltOff + 6, kExpectedMovRcxRsi, sizeof(kExpectedMovRcxRsi)) &&
-            ReadU32LE(textBytes, textSize, ref2AltOff + 9, numAltOff2) &&
-            MatchBytes(textBytes, textSize, ref2AltOff + 13, kExpectedTestRcx, sizeof(kExpectedTestRcx));
+            MatchBytes(textBytes, textSize, emitAltOff + 9, kExpectedTestR9, sizeof(kExpectedTestR9));
+
+        if (coopOk && hasOutfitRef2) {
+            uintptr_t ref2AltVA = 0;
+            size_t ref2AltOff = 0;
+            uint32_t numAltOff2 = 0;
+            coopOk =
+                outfitRef2Off + kInlinedOutfitPatchBytes <= textSize &&
+                VerifyInlinedOutfitOriginalBytes(textBytes + outfitRef2Off) &&
+                MatchBytes(textBytes, textSize, outfitRef2Off + kOutfitRef2JneOff, kExpectedJneNear, sizeof(kExpectedJneNear)) &&
+                DecodeRipRelative(textBytes, textSize, textVA, outfitRef2Off + kOutfitRef2JneOff, 2, 6, ref2AltVA) &&
+                VAInText(ref2AltVA, textVA, textSize, ref2AltOff) &&
+                ref2AltOff + 16 <= textSize &&
+                MatchBytes(textBytes, textSize, ref2AltOff, kExpectedJleNear, sizeof(kExpectedJleNear)) &&
+                MatchBytes(textBytes, textSize, ref2AltOff + 6, kExpectedMovRcxRsi, sizeof(kExpectedMovRcxRsi)) &&
+                ReadU32LE(textBytes, textSize, ref2AltOff + 9, numAltOff2) &&
+                MatchBytes(textBytes, textSize, ref2AltOff + 13, kExpectedTestRcx, sizeof(kExpectedTestRcx)) &&
+                numAltOff2 == numAltOff1;
+        }
 
         if (coopOk) {
             // Confirm emit_garments negative-slot jle target clears outfit index (`xor r14d, r14d`).
@@ -615,7 +637,7 @@ bool ResolveCoreTargetsFromText(
 
             constexpr uint32_t kMaxSaneGameFieldOff = 0x00100000u;
             if (zeroBranchOk &&
-                numAltOff1 != 0 && numAltOff1 == numAltOff2 &&
+                numAltOff1 != 0 &&
                 localPlayerOff1 != 0 && localPlayerOff1 == localPlayerOff2 &&
                 inMultiplayerOff != 0 && isNetHostOff != 0 &&
                 netLocalPlayerOff != 0 && netIsHostOff != 0 &&
@@ -625,7 +647,7 @@ bool ResolveCoreTargetsFromText(
                 numAltOff1 < kMaxSaneGameFieldOff &&
                 netLocalPlayerOff < kMaxSaneGameFieldOff &&
                 netIsHostOff < kMaxSaneGameFieldOff) {
-                out.inlined_outfit_patch = textVA + outfitRef2Off;
+                out.inlined_outfit_patch = hasOutfitRef2 ? (textVA + outfitRef2Off) : 0;
                 out.game_local_player_id_off = localPlayerOff1;
                 out.game_in_multiplayer_off = inMultiplayerOff;
                 out.game_is_net_host_off = isNetHostOff;
@@ -653,21 +675,21 @@ bool ResolveUiTargetsFromText(
         return false;
     }
 
-    // 1. hud_overlay (RVA 0x1323dc0): body anchor +0x52, prologue check allows BOTH original 16B
+    // 1. hud_overlay (RVA 0x1249a80): body anchor +0x52, prologue check allows BOTH original 16B
     //    AND 5-byte 0xE9 JMP trampoline installed by VERSION.dll (Mod Economy) with bytes [5..15] intact!
     static constexpr int16_t kPatHudOverlayBody[] = {
-        0xC5, 0x78, 0x11, 0xAC, 0x24, 0x60, 0x03, 0x00, 0x00,
-        0xC5, 0x78, 0x11, 0xB4, 0x24, 0x70, 0x03, 0x00, 0x00,
-        0xC5, 0x78, 0x11, 0xBC, 0x24, 0x80, 0x03, 0x00, 0x00,
+        0xC5, 0x78, 0x11, 0xAC, 0x24, 0x70, 0x03, 0x00, 0x00,
+        0xC5, 0x78, 0x11, 0xB4, 0x24, 0x80, 0x03, 0x00, 0x00,
+        0xC5, 0x78, 0x11, 0xBC, 0x24, 0x90, 0x03, 0x00, 0x00,
         0x48, 0x89, 0xCB
     };
     static constexpr uint8_t kExpectedHudOverlayPrologue[16] = {
         0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
-        0x55, 0x57, 0x56, 0x53, 0x48, 0x81, 0xEC, 0x98
+        0x55, 0x57, 0x56, 0x53, 0x48, 0x81, 0xEC, 0xA8
     };
     constexpr size_t kHudOverlayBodyOffset = 0x52;
 
-    // 2. show_toast (RVA 0x0cc3270)
+    // 2. show_toast (RVA 0x0c5d4c0)
     static constexpr int16_t kPatShowToast[] = {
         0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
         0x55, 0x57, 0x56, 0x53, 0x48, 0x81, 0xEC, 0xB8,
@@ -782,7 +804,7 @@ bool ResolveUiTargetsFromText(
         0x48, 0x8D, 0x74, 0x24, 0x58
     };
 
-    // imgui_push_id_str (RVA 0x18145b0): body anchor +0x07, prologue check allows BOTH original 7B
+    // imgui_push_id_str (RVA 0x1739df0): body anchor +0x07, prologue check allows BOTH original 7B
     // AND 5-byte 0xE9 JMP trampoline installed by VERSION.dll (Mod Economy) with bytes [5..6] intact!
     static constexpr int16_t kPatImguiPushIdStrBody[] = {
         0x48, 0x8B, 0x05, W, W, W, W,
@@ -959,49 +981,52 @@ bool ResolveNetSyncTargetsFromText(
         return false;
     }
 
-    // 1. handle_net_message (RVA 0x0bca8f0): body anchor at +0x6D, 19B prologue accepts 0xE9
+    // 1. handle_net_message (RVA 0x0b67640): __chkstk frame 0x1398, body anchor at +0x73, 17B prologue accepts 0xE9
     static constexpr int16_t kPatHandleNetMessageBody[] = {
-        0x49, 0x89, 0xCE, 0x48, 0x89, 0xD3, 0x4C, 0x89,
-        0xC5, 0x4D, 0x89, 0xCC, 0x48, 0x8D, 0xB4, 0x24,
-        0x5F, 0x0A, 0x00, 0x00, 0x48, 0x83, 0xE6, 0xE0,
-        0x49, 0x83, 0x79, 0x08, 0x00
+        0x49, 0x89, 0xCD, 0x49, 0x89, 0xD4, 0x4C, 0x89,
+        0xC3, 0x4C, 0x89, 0xCD, 0x48, 0x8D, 0x84, 0x24,
+        0xDF, 0x12, 0x00, 0x00, 0x48, 0x83, 0xE0, 0xE0,
+        0x49, 0x89, 0xC7, 0x49, 0x83, 0x79, 0x08, 0x00
     };
-    static constexpr uint8_t kExpectedHandleNetMessagePrologue[19] = {
-        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
-        0x55, 0x57, 0x56, 0x53, 0x48, 0x81, 0xEC, 0x18,
-        0x0B, 0x00, 0x00
+    static constexpr uint8_t kExpectedHandleNetMessagePrologue[17] = {
+        0x41, 0x57, 0xB8, 0x98, 0x13, 0x00, 0x00,
+        0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+        0x55, 0x57, 0x56, 0x53
     };
-    constexpr size_t kHandleNetMessageBodyOff = 0x6D;
+    constexpr size_t kHandleNetMessageBodyOff = 0x73;
 
-    // 2. net_session_dtor (RVA 0x0baad50): body anchor at +0x0A, 10B prologue accepts 0xE9
+    // 2. net_session_dtor (RVA 0x0b620c0): body anchor at +0x10, 16B prologue accepts 0xE9
     static constexpr int16_t kPatNetSessionDtorBody[] = {
-        0x48, 0x83, 0xEC, 0x20,
-        0x48, 0x8B, 0x1D, W, W, W, W,
-        0x48, 0x89, 0xCF, 0x48, 0x85, 0xDB, 0x74, 0x2D
+        0x48, 0x89, 0xCD,
+        0x48, 0x8D, 0x0D, W, W, W, W,
+        0xE8, W, W, W, W,
+        0x48, 0x8B, 0x3D
     };
-    static constexpr uint8_t kExpectedNetSessionDtorPrologue[10] = {
-        0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x55, 0x57, 0x56, 0x53
+    static constexpr uint8_t kExpectedNetSessionDtorPrologue[16] = {
+        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+        0x55, 0x57, 0x56, 0x53, 0x48, 0x83, 0xEC, 0x38
     };
-    constexpr size_t kNetSessionDtorBodyOff = 0x0A;
+    constexpr size_t kNetSessionDtorBodyOff = 0x10;
 
-    // 3. net_session_leave (RVA 0x0b96140): body anchor at +0x0E, 14B prologue accepts 0xE9
+    // 3. net_session_leave (RVA 0x0b3a4e0): body anchor at +0x10, 16B prologue accepts 0xE9
     static constexpr int16_t kPatNetSessionLeaveBody[] = {
-        0xC5, 0xF8, 0x11, 0x74, 0x24, 0x40,
-        0xC5, 0xF8, 0x11, 0x7C, 0x24, 0x50,
-        0xC5, 0x78, 0x11, 0x44, 0x24, 0x60,
-        0xC4, 0x41, 0x39, 0xEF, 0xC0
+        0xC5, 0xF8, 0x11, 0x74, 0x24, 0x50,
+        0x48, 0x8D, 0x3D, W, W, W, W,
+        0x4C, 0x8D, 0x25, W, W, W, W,
+        0x48, 0x89, 0xCE,
+        0xC5, 0xF9, 0x10, 0xF1,
+        0xE8
     };
-    static constexpr uint8_t kExpectedNetSessionLeavePrologue[14] = {
-        0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x55, 0x57,
-        0x56, 0x53, 0x48, 0x83, 0xEC, 0x70
+    static constexpr uint8_t kExpectedNetSessionLeavePrologue[16] = {
+        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+        0x55, 0x57, 0x56, 0x53, 0x48, 0x83, 0xEC, 0x68
     };
-    constexpr size_t kNetSessionLeaveBodyOff = 0x0E;
+    constexpr size_t kNetSessionLeaveBodyOff = 0x10;
 
-    // 4. net_peer_drop (RVA 0x0bc3de0): body anchor at +0x13, 19B prologue accepts 0xE9
-    //    Also decodes NetSession->peers.data offset (0x1460) from `48 8B 81 <u32>` at body+0x19!
+    // 4. net_peer_drop (RVA 0x0b60680): body anchor at +0x13, 19B prologue accepts 0xE9
+    //    Also decodes NetSession->peers.data offset (0x1460) from `48 8B 81 <u32>` at body+0x10!
     static constexpr int16_t kPatNetPeerDropBody[] = {
-        0xC5, 0xF8, 0x11, 0xB4, 0x24, 0xA0, 0x00, 0x00, 0x00,
-        0xC5, 0xF8, 0x11, 0xBC, 0x24, 0xB0, 0x00, 0x00, 0x00,
+        0xC5, 0xF8, 0x11, 0xB4, 0x24, 0xA0, 0x01, 0x00, 0x00,
         0x48, 0x8D, 0x3D, W, W, W, W,
         0x48, 0x8B, 0x81, W, W, W, W,
         0x4E, 0x8B, 0x24, 0xC0,
@@ -1011,10 +1036,10 @@ bool ResolveNetSyncTargetsFromText(
     static constexpr uint8_t kExpectedNetPeerDropPrologue[19] = {
         0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
         0x55, 0x57, 0x56, 0x53,
-        0x48, 0x81, 0xEC, 0xC8, 0x00, 0x00, 0x00
+        0x48, 0x81, 0xEC, 0xB8, 0x01, 0x00, 0x00
     };
     constexpr size_t kNetPeerDropBodyOff = 0x13;
-    constexpr size_t kNetPeerDropPeersDispInBody = 0x1C; // 18 + 7 + 3 = 28 = 0x1C
+    constexpr size_t kNetPeerDropPeersDispInBody = 0x13; // 9 + 7 + 3 = 19 = 0x13
 
     size_t hnmBodyOff = 0;
     size_t dtorBodyOff = 0;
@@ -1129,7 +1154,7 @@ bool ResolveCoreTargetsFromModule(
         return false;
     }
 
-    if (out.coop_targets_resolved) {
+    if (out.coop_targets_resolved && out.inlined_outfit_patch != 0) {
         const bool patchInText =
             out.inlined_outfit_patch >= view.va &&
             (out.inlined_outfit_patch - view.va) <= view.size &&

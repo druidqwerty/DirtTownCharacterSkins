@@ -36,10 +36,10 @@ extern "C" int32_t __fastcall dtcs_resolve_inlined_outfit(const void* game, int3
 namespace dtcs::hooks {
 namespace {
 
-constexpr char kModVersion[] = "1.2.1";
+constexpr char kModVersion[] = "1.2.2";
 constexpr uint64_t kMaxVirtualAssetBytes = 64ull * 1024ull * 1024ull;
 
-// Verified Peer & SteamLink offsets in dirttown.exe (staging4 0.2.0; shared with Mod Economy):
+// Verified Peer & SteamLink offsets in dirttown.exe (staging5 0.2.0; shared with Mod Economy):
 constexpr size_t kMaxSessionPeersScan = 64;
 constexpr size_t kPeerLinkOff         = 0x00; // void*
 constexpr size_t kPeerPlayerIdOff     = 0x08; // int32_t
@@ -553,8 +553,17 @@ bool SendClientSkinAnnounce(int32_t localSlot, const std::string& skinId) {
 }
 
 bool InstallInlinedOutfitPatch() {
-    if (!g_targets.coop_targets_resolved || g_targets.inlined_outfit_patch == 0) {
+    if (!g_targets.coop_targets_resolved) {
         log::Warn("Co-op avatar targets unavailable; co-op guest outfit fix inactive");
+        return false;
+    }
+    if (g_targets.inlined_outfit_patch == 0) {
+        log::Info("inlined outfit site absent in this build; all 5 paths route through emit_garments "
+                  "(local_player_off=0x%x, in_mp_off=0x%x, is_net_host_off=0x%x, num_alt_outfits_off=0x%x)",
+                  g_targets.game_local_player_id_off,
+                  g_targets.game_in_multiplayer_off,
+                  g_targets.game_is_net_host_off,
+                  g_targets.game_num_alt_outfits_off);
         return false;
     }
 
@@ -1134,7 +1143,7 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
         return;
     }
 
-    // Keep local outfit synchronized every HUD frame (recovers from world reset at 0x0e06efc
+    // Keep local outfit synchronized every HUD frame (recovers from world reset
     // while keeping g_local_outfit synced to Host's skin on co-op guest PCs).
     const int activeIdx = g_activeOutfitIndex.load(std::memory_order_acquire);
     const int totalOutfits = g_avatarInjected.load(std::memory_order_acquire)
@@ -1253,7 +1262,7 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
                 ui::SetPanelOpen(false);
                 panelOpen = false;
                 // Keep WantTextInput set for 2 frames so any queued SDL_EVENT_KEY_DOWN(ESC)
-                // is ignored by RVA 0x0095694a and never opens Dirt Town's Pause Menu.
+                // is ignored by Dirt Town's main loop and never opens the Pause Menu.
                 g_closeInputSuppressFrames = 2;
             } else {
                 nav.prev_skin = upEdge || pgUpEdge;
@@ -1290,7 +1299,7 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
 
     // Native Dirt Town cursor release & exact restoration via verified ImGuiIO flags:
     // - While Wardrobe is open: WantTextInput (+0xCA) = 1 triggers Dirt Town's main loop
-    //   (RVA 0x00957afa -> set_mouse_locked(win, false) @ RVA 0x00989be0), calling
+    //   (RVA 0x00924128 -> set_mouse_locked(win, false) @ RVA 0x0094b9f0), calling
     //   SDL_SetWindowRelativeMouseMode(win, false), clearing ImGuiConfigFlags_NoMouse,
     //   updating cached_locked ([rsp+0x30e] = 0), and letting ImGui_ImplSDL3_NewFrame show
     //   the native Windows cursor. WantCaptureMouse (+0xC8) = 1 prevents world LMB clicks
@@ -1358,10 +1367,10 @@ bool InstallCoreInternal(uintptr_t moduleBase, const std::wstring& dllDir) {
     log::Info("Initial resolved outfit index=%d (selected_skin=%s)",
               initialIdx, g_config.selected_skin.c_str());
 
-    // 3. Resolve core AOB targets (graceful no-op on unsupported branches such as public instead of staging4)
+    // 3. Resolve core AOB targets (graceful no-op on unsupported branches such as public instead of staging5)
     std::string diag;
     if (!ResolveCoreTargetsFromModule(moduleBase, g_targets, &diag)) {
-        log::Warn("Unsupported dirttown.exe build (%s) — this mod requires the 'staging4' beta branch. "
+        log::Warn("Unsupported dirttown.exe build (%s) — this mod requires the 'staging5' beta branch. "
                   "Forwarding DXGI transparently with 0 hooks installed so the game launches safely.",
                   diag.c_str());
         return false;
@@ -1450,7 +1459,8 @@ bool InstallCoreInternal(uintptr_t moduleBase, const std::wstring& dllDir) {
 
     g_coreInstalled.store(true, std::memory_order_release);
     (void)InstallInlinedOutfitPatch();
-    log::Info("Core asset & outfit hooks active (read_asset + asset_exists + emit_garments, coop_patch=%s)",
+    log::Info("Core asset & outfit hooks active (read_asset + asset_exists + emit_garments, coop_targets=%s, coop_patch=%s)",
+              g_targets.coop_targets_resolved ? "true" : "false",
               g_inlinedPatchActive.load(std::memory_order_acquire) ? "true" : "false");
     return true;
 }

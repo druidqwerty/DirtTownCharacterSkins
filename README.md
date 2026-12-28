@@ -4,7 +4,7 @@ Free and open source. The code is written by an AI; the direction, the testing a
 
 # Dirt Town: Character Skins Pack (40 Outfits)
 
-**v1.2.1 · Dirt Town (`AppID 5275590`, `staging4`) · 40 3D Crew Outfits + Adaptive HiDPI `F8` Wardrobe + Full Co-op Skin Sync** — [Русский](#русский)
+**v1.2.2 · Dirt Town (`AppID 5275590`, `staging5`) · 40 3D Crew Outfits + Adaptive HiDPI `F8` Wardrobe + Full Co-op Skin Sync** — [Русский](#русский)
 
 ![Character Outfits Preview 1-20](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/bdc38961f5c4d8941f4655d26c9ce4ac27385129/docs/preview_grid.png)
 ![Character Outfits Preview 21-40](https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/bdc38961f5c4d8941f4655d26c9ce4ac27385129/docs/preview_grid_2.png)
@@ -13,7 +13,14 @@ Free and open source. The code is written by an AI; the direction, the testing a
 
 **Dirt Town: Character Skins Pack** adds **40 distinct 3D crew outfits** matching Dirt Town's realistic industrial, quarry, construction, heavy machinery, rescue, and expedition style — complete with an in-game **RU/EN Wardrobe (`F8`)** with category counters and full compatibility with **Mod Economy (`VERSION.dll`)** and **Dirt Town Radio (`WINMM.dll`)**.
 
-> **Required Game Build (`Staging 4`):** Requires the latest **`staging4`** test branch in Steam: right-click **Dirt Town** → **Properties...** → **Game Versions & Betas** → select **`staging4`** (*"The next build, before everyone gets it"*, no access code needed).
+> **Required Game Build (`Staging 5`):** Requires the **`staging5`** test branch in Steam (`0.2.0 d92831bb5c11`, build `27700264`): right-click **Dirt Town** → **Properties...** → **Game Versions & Betas** → select **`staging5`** (no access code needed).
+
+### v1.2.2 — Dirt Town `staging5` compatibility
+Updated all AOB signatures, RVAs, and structure offsets for Dirt Town **`staging5`** (`0.2.0 d92831bb5c11`, build `20263610013` / Steam buildid `27700264`).
+- `read_asset` (`0x12768f0`) now disambiguates uniquely against the duplicate `0x1276af0` copy in `staging5`.
+- Because GCC no longer inlines `emit_garments` in `staging5` (all 5 engine avatar paths call `emit_garments` directly), the optional inlined outfit patch is skipped cleanly while keeping co-op slot resolution and `0x7D` network skin sync active.
+- Updated `coop_role_join`, `coop_player_slot`, `hud_overlay`, `handle_net_message`, `net_session_dtor`, `net_session_leave`, `net_peer_drop`, and `show_toast` / ImGui `1.92.9` signatures; all 6 shared `VERSION.dll` hooks remain `0xE9`-chain-compatible.
+- Verified statically against `staging5` `dirttown.exe` (`31951640` B); live in-game co-op runtime testing on `staging5` is pending.
 
 ### v1.2.1 — Wardrobe fixes
 Previous, Next and Random now stay in the current category, just like keyboard shortcuts. After switching back to the game, release held keys before pressing them again. Unsynced guests use vanilla outfits even beyond slot 3. The game loaded all 40 outfits alongside the other four mods. Keyboard and cursor behavior were tested with simulated inputs, not in a live co-op session.
@@ -71,10 +78,10 @@ Previous, Next and Random now stay in the current category, just like keyboard s
 | 40 | Expedition | **Night Shift Ops** | Ночная смена | Black beanie + twin floodlight, reflex X-vest, shoulder strobe & battery pack |
 
 ### How to Install
-- **Recommended (1-click):** Download the plain-text **[`DirtTownModInstaller.bat`](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — verifies SHA-256 hashes, checks `staging4`, backs up saves automatically, and installs/updates in one click.
+- **Recommended (1-click):** Download the plain-text **[`DirtTownModInstaller.bat`](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — verifies SHA-256 hashes, checks `staging5`, backs up saves automatically, and installs/updates in one click.
 - **Manual (GitHub Releases):**
-  1. Switch **Dirt Town** to **`staging4`** in Steam.
-  2. Download `DirtTownCharacterSkins-v1.2.1-win64.zip` from **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** and copy **`dxgi.dll`** and the **`character_skins/`** folder next to **`dirttown.exe`**. *(Per Dirt Town Steam Workshop rules, `.dll` files are hosted on GitHub Releases rather than the Workshop.)*
+  1. Switch **Dirt Town** to **`staging5`** in Steam.
+  2. Download `DirtTownCharacterSkins-v1.2.2-win64.zip` from **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** and copy **`dxgi.dll`** and the **`character_skins/`** folder next to **`dirttown.exe`**. *(Per Dirt Town Steam Workshop rules, `.dll` files are hosted on GitHub Releases rather than the Workshop.)*
   3. Launch the game and press **`F8`** to open the Wardrobe.
 
 ### Co-op Skin Sync & Uninstall
@@ -110,7 +117,14 @@ Copyright (c) 2026 druidqwerty. MIT License.
 
 **Dirt Town: Character Skins Pack** добавляет **40 детальных 3D-образов персонажей** в реалистичном промышленном, карьерном, строительном, спасательном и экспедиционном стиле — со встроенным **Гардеробом на русском и английском (`F8`)** со счётчиками категорий и полной совместимостью с **Mod Economy (`VERSION.dll`)** и **Dirt Town Radio (`WINMM.dll`)**.
 
-> **Обязательный билд игры («Staging 4»):** требуется последняя тестовая ветка **`staging4`** в Steam: ПКМ по **Dirt Town** → **Свойства...** → **Версии и бета-версии** → выбрать **`staging4`** (*«The next build, before everyone gets it»*, код доступа не нужен).
+> **Обязательный билд игры («Staging 5»):** требуется тестовая ветка **`staging5`** в Steam (`0.2.0 d92831bb5c11`, build `27700264`): ПКМ по **Dirt Town** → **Свойства...** → **Версии и бета-версии** → выбрать **`staging5`** (код доступа не нужен).
+
+### v1.2.2 — Совместимость с Dirt Town `staging5`
+Обновлены все AOB-сигнатуры, RVA и смещения структур под Dirt Town **`staging5`** (`0.2.0 d92831bb5c11`, build `20263610013` / Steam buildid `27700264`).
+- Паттерн `read_asset` (`0x12768f0`) однозначно отсекает дубликат `0x1276af0` в `staging5`.
+- GCC больше не инлайнит `emit_garments` (все 5 игровых путей вызывают его напрямую), поэтому опциональный патч инлайн-сайта безопасно пропускается без отключения кооп-логики и сетевой синхронизации `0x7D`.
+- Обновлены сигнатуры `coop_role_join`, `coop_player_slot`, `hud_overlay`, `handle_net_message`, `net_session_dtor`, `net_session_leave`, `net_peer_drop`, `show_toast` и ImGui `1.92.9`; все 6 общих хуков с `VERSION.dll` поддерживают цепочку `0xE9`.
+- Проверено статически на реальном `dirttown.exe` `staging5` (`31951640` Б); живой игровой тест коопа на `staging5` ещё не проводился.
 
 ### v1.2.1 — Исправления Гардероба
 «Пред», «След» и «Случайный» теперь выбирают только из текущей категории, как и клавиатура. После возврата в игру отпустите зажатые клавиши и нажмите их снова. Гости без синхронизации получают стандартные костюмы и в слотах выше третьего. Игра загрузила все 40 образов вместе с остальными четырьмя модами. Клавиши и курсор проверяли на стенде, не в сетевой игре.
@@ -124,10 +138,10 @@ Copyright (c) 2026 druidqwerty. MIT License.
 - **Совместимость с Windows 10/11, `VERSION.dll` и `WINMM.dll`:** работает через динамические runtime-трамплины `dxgi.dll` с `GetSystemDirectoryW` (импорт строго `KERNEL32.dll`, без MinHook и файлового I/O в `DllMain`) и корректно выстраивается в цепочку поверх **Mod Economy** и **Dirt Town Radio**.
 
 ### Установка
-- **Рекомендуемый способ (в 1 клик):** скачайте текстовый **[`DirtTownModInstaller.bat`](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — автоматическая проверка `staging4` и SHA-256, бэкап сейвов и безопасная установка/обновление.
+- **Рекомендуемый способ (в 1 клик):** скачайте текстовый **[`DirtTownModInstaller.bat`](https://github.com/druidqwerty/DirtTownModInstaller/releases/latest)** — автоматическая проверка `staging5` и SHA-256, бэкап сейвов и безопасная установка/обновление.
 - **Вручную (GitHub Releases):**
-  1. Переключите **Dirt Town** на ветку **`staging4`** в Steam.
-  2. Скачайте `DirtTownCharacterSkins-v1.2.1-win64.zip` из **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** и скопируйте **`dxgi.dll`** и папку **`character_skins/`** рядом с **`dirttown.exe`**. *(По правилам Мастерской Steam для Dirt Town файлы `.dll` размещаются на GitHub, а не в Workshop.)*
+  1. Переключите **Dirt Town** на ветку **`staging5`** в Steam.
+  2. Скачайте `DirtTownCharacterSkins-v1.2.2-win64.zip` из **[GitHub Releases](https://github.com/druidqwerty/DirtTownCharacterSkins/releases/latest)** и скопируйте **`dxgi.dll`** и папку **`character_skins/`** рядом с **`dirttown.exe`**. *(По правилам Мастерской Steam для Dirt Town файлы `.dll` размещаются на GitHub, а не в Workshop.)*
   3. Запустите игру и нажмите **`F8`**, чтобы открыть Гардероб.
 
 ### Безопасность и прозрачность

@@ -7,62 +7,62 @@ namespace dtcs {
 
 struct ResolvedTargets {
     // Core required targets (7)
-    uintptr_t read_asset = 0;           // RVA 0x1358d90
-    uintptr_t asset_exists = 0;         // RVA 0x1355f00
-    uintptr_t emit_garments = 0;        // RVA 0x0ddf660
-    uintptr_t g_local_outfit = 0;       // RVA 0x1fe0678 (int32_t, cross-checked via 0x0e036c4)
-    uintptr_t game_operator_new = 0;    // RVA 0x1c974d0
-    uintptr_t std_string_dtor = 0;      // RVA 0x1c4e810
-    uintptr_t game_operator_delete = 0; // RVA 0x1c97450
+    uintptr_t read_asset = 0;           // RVA 0x12768f0
+    uintptr_t asset_exists = 0;         // RVA 0x1276cf0
+    uintptr_t emit_garments = 0;        // RVA 0x0d6a050
+    uintptr_t g_local_outfit = 0;       // RVA 0x1e41938 (int32_t; optional ref2 cross-check when inlined)
+    uintptr_t game_operator_new = 0;    // RVA 0x1b24ce0
+    uintptr_t std_string_dtor = 0;      // RVA 0x1af13b0
+    uintptr_t game_operator_delete = 0; // RVA 0x1b24c60
     bool core_targets_resolved = false;
 
     // Co-op avatar targets (dynamic AOB + RIP-relative decoding, zero hardcoded offsets)
-    uintptr_t inlined_outfit_patch = 0;            // RVA 0x0e036b5 (35-byte inlined seated-walker outfit selection)
-    uint32_t  game_local_player_id_off = 0;        // Game + 0x11b34 (int32_t local_player_id: 0=host/solo, >=1=guest)
-    uint32_t  game_in_multiplayer_off = 0;         // Game + 0x121e0 (uint8_t in_multiplayer: 0=solo/menu, 1=co-op)
-    uint32_t  game_is_net_host_off = 0;            // Game + 0x11a60 (uint8_t is_net_host: 1=host, 0=guest)
-    uint32_t  game_num_alt_outfits_off = 0;        // Game + 0x11418 (uint64_t num_alt_outfits from avatar.toml)
+    uintptr_t inlined_outfit_patch = 0;            // optional (0 in staging5: all 5 paths call emit_garments directly)
+    uint32_t  game_local_player_id_off = 0;        // Game + 0x11b14 (int32_t local_player_id: 0=host/solo, >=1=guest)
+    uint32_t  game_in_multiplayer_off = 0;         // Game + 0x121c0 (uint8_t in_multiplayer: 0=solo/menu, 1=co-op)
+    uint32_t  game_is_net_host_off = 0;            // Game + 0x11a28 (uint8_t is_net_host: 1=host, 0=guest)
+    uint32_t  game_num_alt_outfits_off = 0;        // Game + 0x113c8 (uint64_t num_alt_outfits from avatar.toml)
     uint32_t  net_session_local_player_id_off = 0; // NetSession + 0x00a8 (int32_t local_player_id)
-    uint32_t  net_session_is_host_off = 0;         // NetSession + 0x1bbc (uint8_t is_host)
+    uint32_t  net_session_is_host_off = 0;         // NetSession + 0x1ba4 (uint8_t is_host)
     bool      coop_targets_resolved = false;
 
     // Optional Co-op Network Skin Sync targets (4 hooks; independent graceful degradation;
     // all 4 tolerate 5-byte 0xE9 trampolines installed by VERSION.dll / Mod Economy)
-    uintptr_t handle_net_message = 0;              // RVA 0x0bca8f0
+    uintptr_t handle_net_message = 0;              // RVA 0x0b67640
     bool      handle_net_message_already_hooked = false;
-    uintptr_t net_session_dtor = 0;                // RVA 0x0baad50
+    uintptr_t net_session_dtor = 0;                // RVA 0x0b620c0
     bool      net_session_dtor_already_hooked = false;
-    uintptr_t net_session_leave = 0;               // RVA 0x0b96140
+    uintptr_t net_session_leave = 0;               // RVA 0x0b3a4e0
     bool      net_session_leave_already_hooked = false;
-    uintptr_t net_peer_drop = 0;                   // RVA 0x0bc3de0
+    uintptr_t net_peer_drop = 0;                   // RVA 0x0b60680
     bool      net_peer_drop_already_hooked = false;
     uint32_t  net_session_peers_data_off = 0;      // NetSession + 0x1460 (void** peers data; +8 = peers count)
     bool      net_sync_targets_resolved = false;
 
     // Optional UI targets (19; independent graceful degradation so skins still work via config.toml)
-    uintptr_t hud_overlay = 0;                // RVA 0x1323dc0 (accepts original or 0xE9 VERSION.dll hook)
+    uintptr_t hud_overlay = 0;                // RVA 0x1249a80 (accepts original or 0xE9 VERSION.dll hook)
     bool hud_overlay_already_hooked = false;
-    uintptr_t show_toast = 0;                 // RVA 0x0cc3270
+    uintptr_t show_toast = 0;                 // RVA 0x0c5d4c0
 
     // Dear ImGui 1.92.9 internal functions (17)
-    uintptr_t imgui_begin = 0;                // RVA 0x181a1d0
-    uintptr_t imgui_end = 0;                  // RVA 0x1826af0
-    uintptr_t imgui_button = 0;               // RVA 0x1884f30
-    uintptr_t imgui_same_line = 0;            // RVA 0x17f8780
-    uintptr_t imgui_text_colored = 0;         // RVA 0x1882790
-    uintptr_t imgui_push_style_color_u32 = 0; // RVA 0x17e66a0
-    uintptr_t imgui_pop_style_color = 0;      // RVA 0x18205a0
-    uintptr_t imgui_set_next_window_pos = 0;  // RVA 0x17f3210
-    uintptr_t imgui_set_next_window_size = 0; // RVA 0x17f3250
-    uintptr_t imgui_begin_child = 0;          // RVA 0x1829d10
-    uintptr_t imgui_end_child = 0;            // RVA 0x1826f80
-    uintptr_t imgui_is_item_hovered = 0;      // RVA 0x1822de0
-    uintptr_t imgui_set_tooltip = 0;          // RVA 0x182a010
-    uintptr_t imgui_push_id_str = 0;          // RVA 0x18145b0 (accepts original or 0xE9 VERSION.dll hook)
+    uintptr_t imgui_begin = 0;                // RVA 0x173fa10
+    uintptr_t imgui_end = 0;                  // RVA 0x174c330
+    uintptr_t imgui_button = 0;               // RVA 0x17aa770
+    uintptr_t imgui_same_line = 0;            // RVA 0x171dfc0
+    uintptr_t imgui_text_colored = 0;         // RVA 0x17a7fd0
+    uintptr_t imgui_push_style_color_u32 = 0; // RVA 0x170bee0
+    uintptr_t imgui_pop_style_color = 0;      // RVA 0x1745de0
+    uintptr_t imgui_set_next_window_pos = 0;  // RVA 0x1718a50
+    uintptr_t imgui_set_next_window_size = 0; // RVA 0x1718a90
+    uintptr_t imgui_begin_child = 0;          // RVA 0x174f550
+    uintptr_t imgui_end_child = 0;            // RVA 0x174c7c0
+    uintptr_t imgui_is_item_hovered = 0;      // RVA 0x1748620
+    uintptr_t imgui_set_tooltip = 0;          // RVA 0x174f850
+    uintptr_t imgui_push_id_str = 0;          // RVA 0x1739df0 (accepts original or 0xE9 VERSION.dll hook)
     bool imgui_push_id_str_already_hooked = false;
-    uintptr_t imgui_pop_id = 0;               // RVA 0x1823a70
-    uintptr_t imgui_get_io = 0;               // RVA 0x17ef7a0
-    uintptr_t imgui_calc_text_size = 0;       // RVA 0x17efd40
+    uintptr_t imgui_pop_id = 0;               // RVA 0x17492b0
+    uintptr_t imgui_get_io = 0;               // RVA 0x1714fe0
+    uintptr_t imgui_calc_text_size = 0;       // RVA 0x1715580
     bool ui_targets_resolved = false;
 };
 

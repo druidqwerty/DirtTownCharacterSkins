@@ -1,8 +1,20 @@
 # MODLOG — Dirt Town: Character Skins Pack (40 Outfits)
 
-- **Game:** Dirt Town (`AppID 5275590`, Steam beta branch `staging4`, build `0.2.0` / `20263572033`)
+- **Game:** Dirt Town (`AppID 5275590`, Steam beta branch `staging5`, build `0.2.0 d92831bb5c11` / `20263610013`, Steam buildid `27700264`, `dirttown.exe` `31951640` B)
 - **Author:** druidqwerty (`SteamID64 76561198068633311`)
 - **Repository:** `https://github.com/druidqwerty/DirtTownCharacterSkins`
+
+---
+
+## v1.2.2 — 2026-12-28 (Dirt Town `staging5` compatibility)
+
+- Updated all AOB signatures, RVAs, and structure offsets (`src/aob.{h,cpp}`, `src/hooks.cpp`, `tests/test_character_skins.cpp`) for Dirt Town **`staging5`** (`0.2.0 d92831bb5c11`, build `20263610013`, Steam buildid `27700264`, `dirttown.exe` `31951640` B, `TimeDateStamp=0x6b306143`, `SizeOfImage=0x20b0000`).
+- **Core AOB (`7/7`):** `read_asset=0x12768f0` (concrete 1st `call get_pack_ptr` `E8 F3 85 FF FF` uniquely selects `0x12768f0` and rejects duplicate twin `0x1276af0` with `E8 F3 83 FF FF`), `asset_exists=0x1276cf0` (no `push rdi`, `sub rsp, 0x98`, `rsi` SSO buffer), `emit_garments=0x0d6a050`, `g_local_outfit=0x1e41938`, `game_operator_new=0x1b24ce0`, `std_string_dtor=0x1af13b0`, `game_operator_delete=0x1b24c60`.
+- **Optional `inlined_outfit_patch` (`kPatLocalOutfitRef2`):** GCC no longer inlines `emit_garments` in `staging5` (all 5 avatar sites `0x0d8ee88`, `0x0d8f499`, `0x0d90160`, `0x0d95a19`, `0x0d97267` call `emit_garments` directly; `g_local_outfit` has only `0x0d6a07d` in `.text`). Made `kPatLocalOutfitRef2` optional (still fails if ambiguous, cross-checks if present, skips cleanly with info log when absent) and guarded the `ResolveCoreTargetsFromModule` bounds check with `inlined_outfit_patch != 0` so `coop_targets_resolved`, `Hook_emit_garments` co-op branch, and `InstallNetSyncHooks()` stay fully active.
+- **Co-op offsets:** `coop_role_join=0x0b5cc60` (`r12=NetSession*`, `rbx=Game*`), `coop_player_slot=0x0d92f1d` (`r15=Game*`, `rbx=slot`), decoding `Game+0x11b14` (`local_player_id`, cross-checked), `Game+0x121c0` (`in_multiplayer`), `Game+0x11a28` (`is_net_host`), `Game+0x113c8` (`num_alt_outfits`), `NetSession+0x00a8`, `NetSession+0x1ba4`, `NetSession+0x1460` (`peers.data`). Verified `Peer` (`0x00`/`0x08`/`0x0C`) and `SteamLink` (`0x10`/`0x30`) unchanged.
+- **UI & Net Sync (`0xE9`-chain-compatible on all 6 shared `VERSION.dll` hooks):** `hud_overlay=0x1249a80` (body `+0x52`, `sub rsp, 0x3a8`), `show_toast=0x0c5d4c0`, all 17 ImGui `1.92.9` (incl. `imgui_push_id_str=0x1739df0` body `+0x07`), `handle_net_message=0x0b67640` (`__chkstk` frame `0x1398`, 17B prologue, body `+0x73`), `net_session_dtor=0x0b620c0` (16B prologue, body `+0x10`), `net_session_leave=0x0b3a4e0` (16B prologue, body `+0x10`), `net_peer_drop=0x0b60680` (19B prologue, body `+0x13`). Cursor/ImGuiIO sites updated in `Test 5h` (`set_mouse_locked=0x0094b9f0`, `WantCaptureMouse=0x0091e760`, `WantTextInput=0x00924128`, `MouseDrawCursor=0x017d9526`).
+- Updated `kModVersion="1.2.2"`, `staging4` → `staging5` runtime warnings, `README.md`, `workshop/content/README.txt`, `workshop/workshop_{en,ru}.txt` (also fixed stale `(v1.2.0)` heading), `docs/BOOSTY_1.0.0.md`, and created `docs/RELEASE_v1.2.2.md`. Assets (`120` `.skin`, `320` PNG, `skins.toml`) unchanged.
+- Live gameplay/co-op runtime session on `staging5` not yet executed (offline build + unit/PE tests + static live `dirttown.exe` checks only).
 
 ---
 

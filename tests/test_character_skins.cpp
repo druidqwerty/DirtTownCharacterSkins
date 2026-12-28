@@ -523,16 +523,16 @@ bool Test5_AobVerificationAndE9Compat(const std::wstring& exePath) {
             std::memcpy(synthText.data() + off, bytes.data(), bytes.size());
         };
 
-        // hud_overlay at +0x100: 16-byte prologue + body anchor at +0x152
+        // hud_overlay at +0x100: 16-byte prologue (sub rsp, 0x3a8) + body anchor at +0x152
         constexpr size_t kHudOff = 0x100;
         writeBytes(kHudOff, {
             0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
-            0x55, 0x57, 0x56, 0x53, 0x48, 0x81, 0xEC, 0x98
+            0x55, 0x57, 0x56, 0x53, 0x48, 0x81, 0xEC, 0xA8
         });
         writeBytes(kHudOff + 0x52, {
-            0xC5, 0x78, 0x11, 0xAC, 0x24, 0x60, 0x03, 0x00, 0x00,
-            0xC5, 0x78, 0x11, 0xB4, 0x24, 0x70, 0x03, 0x00, 0x00,
-            0xC5, 0x78, 0x11, 0xBC, 0x24, 0x80, 0x03, 0x00, 0x00,
+            0xC5, 0x78, 0x11, 0xAC, 0x24, 0x70, 0x03, 0x00, 0x00,
+            0xC5, 0x78, 0x11, 0xB4, 0x24, 0x80, 0x03, 0x00, 0x00,
+            0xC5, 0x78, 0x11, 0xBC, 0x24, 0x90, 0x03, 0x00, 0x00,
             0x48, 0x89, 0xCB
         });
         // show_toast + 17 ImGui 1.92.9 patterns spaced cleanly inside synthText
@@ -671,66 +671,61 @@ bool Test5_AobVerificationAndE9Compat(const std::wstring& exePath) {
         return false;
     }
 
-    // Core 7
+    // Core 7 (staging5 0.2.0 d92831bb5c11, build 27700264)
     EXPECT_TRUE(t.core_targets_resolved, "core_targets_resolved");
-    EXPECT_EQ_U64(t.read_asset           - imgBase, 0x1358d90ULL, "read_asset RVA");
-    EXPECT_EQ_U64(t.asset_exists         - imgBase, 0x1355f00ULL, "asset_exists RVA");
-    EXPECT_EQ_U64(t.emit_garments        - imgBase, 0x0ddf660ULL, "emit_garments RVA");
-    EXPECT_EQ_U64(t.g_local_outfit       - imgBase, 0x1fe0678ULL, "g_local_outfit RVA");
-    EXPECT_EQ_U64(t.game_operator_new    - imgBase, 0x1c974d0ULL, "game_operator_new RVA");
-    EXPECT_EQ_U64(t.std_string_dtor      - imgBase, 0x1c4e810ULL, "std_string_dtor RVA");
-    EXPECT_EQ_U64(t.game_operator_delete - imgBase, 0x1c97450ULL, "game_operator_delete RVA");
+    EXPECT_EQ_U64(t.read_asset           - imgBase, 0x12768f0ULL, "read_asset RVA");
+    EXPECT_EQ_U64(t.asset_exists         - imgBase, 0x1276cf0ULL, "asset_exists RVA");
+    EXPECT_EQ_U64(t.emit_garments        - imgBase, 0x0d6a050ULL, "emit_garments RVA");
+    EXPECT_EQ_U64(t.g_local_outfit       - imgBase, 0x1e41938ULL, "g_local_outfit RVA");
+    EXPECT_EQ_U64(t.game_operator_new    - imgBase, 0x1b24ce0ULL, "game_operator_new RVA");
+    EXPECT_EQ_U64(t.std_string_dtor      - imgBase, 0x1af13b0ULL, "std_string_dtor RVA");
+    EXPECT_EQ_U64(t.game_operator_delete - imgBase, 0x1b24c60ULL, "game_operator_delete RVA");
 
-    // Co-op avatar targets (v1.2.0 dynamic AOB: Game+0x11b34 / 0x121e0 / 0x11a60 / 0x11418 + NetSession+0xa8 / 0x1bbc)
+    // Co-op avatar targets (staging5 dynamic AOB: Game+0x11b14 / 0x121c0 / 0x11a28 / 0x113c8 + NetSession+0xa8 / 0x1ba4;
+    // inlined_outfit_patch is absent in staging5 because GCC routes all 5 paths through emit_garments directly)
     EXPECT_TRUE(t.coop_targets_resolved, "coop_targets_resolved on live dirttown.exe");
-    EXPECT_EQ_U64(t.inlined_outfit_patch - imgBase,   0x0e036b5ULL, "inlined_outfit_patch RVA");
-    EXPECT_EQ_U64(t.game_local_player_id_off,         0x0011b34ULL, "game_local_player_id_off");
-    EXPECT_EQ_U64(t.game_in_multiplayer_off,          0x00121e0ULL, "game_in_multiplayer_off");
-    EXPECT_EQ_U64(t.game_is_net_host_off,             0x0011a60ULL, "game_is_net_host_off");
-    EXPECT_EQ_U64(t.game_num_alt_outfits_off,         0x0011418ULL, "game_num_alt_outfits_off");
+    EXPECT_EQ_U64(t.inlined_outfit_patch,             0ULL,         "inlined_outfit_patch absent in staging5");
+    EXPECT_EQ_U64(t.game_local_player_id_off,         0x0011b14ULL, "game_local_player_id_off");
+    EXPECT_EQ_U64(t.game_in_multiplayer_off,          0x00121c0ULL, "game_in_multiplayer_off");
+    EXPECT_EQ_U64(t.game_is_net_host_off,             0x0011a28ULL, "game_is_net_host_off");
+    EXPECT_EQ_U64(t.game_num_alt_outfits_off,         0x00113c8ULL, "game_num_alt_outfits_off");
     EXPECT_EQ_U64(t.net_session_local_player_id_off,  0x00000a8ULL, "net_session_local_player_id_off");
-    EXPECT_EQ_U64(t.net_session_is_host_off,          0x0001bbcULL, "net_session_is_host_off");
-    {
-        const size_t patchOff = static_cast<size_t>(t.inlined_outfit_patch - textVA);
-        EXPECT_TRUE(patchOff + dtcs::kInlinedOutfitPatchBytes <= textSize, "inlined_outfit_patch in .text bounds");
-        EXPECT_TRUE(dtcs::VerifyInlinedOutfitOriginalBytes(exeBytes.data() + rawOff + patchOff),
-                    "live dirttown.exe inlined_outfit_patch matches expected 35-byte sequence");
-    }
+    EXPECT_EQ_U64(t.net_session_is_host_off,          0x0001ba4ULL, "net_session_is_host_off");
 
-    // Co-op Network Skin Sync 4/4 targets (v1.2.0)
+    // Co-op Network Skin Sync 4/4 targets (staging5)
     EXPECT_TRUE(t.net_sync_targets_resolved, "net_sync_targets_resolved on live dirttown.exe");
     EXPECT_TRUE(!t.handle_net_message_already_hooked && !t.net_session_dtor_already_hooked &&
                 !t.net_session_leave_already_hooked && !t.net_peer_drop_already_hooked,
                 "unmodified binary must have all net sync already_hooked flags == false");
-    EXPECT_EQ_U64(t.handle_net_message - imgBase, 0x0bca8f0ULL, "handle_net_message RVA");
-    EXPECT_EQ_U64(t.net_session_dtor   - imgBase, 0x0baad50ULL, "net_session_dtor RVA");
-    EXPECT_EQ_U64(t.net_session_leave  - imgBase, 0x0b96140ULL, "net_session_leave RVA");
-    EXPECT_EQ_U64(t.net_peer_drop      - imgBase, 0x0bc3de0ULL, "net_peer_drop RVA");
+    EXPECT_EQ_U64(t.handle_net_message - imgBase, 0x0b67640ULL, "handle_net_message RVA");
+    EXPECT_EQ_U64(t.net_session_dtor   - imgBase, 0x0b620c0ULL, "net_session_dtor RVA");
+    EXPECT_EQ_U64(t.net_session_leave  - imgBase, 0x0b3a4e0ULL, "net_session_leave RVA");
+    EXPECT_EQ_U64(t.net_peer_drop      - imgBase, 0x0b60680ULL, "net_peer_drop RVA");
     EXPECT_EQ_U64(t.net_session_peers_data_off,   0x0001460ULL, "net_session_peers_data_off");
 
-    // Optional UI 19
+    // Optional UI 19 (staging5)
     EXPECT_TRUE(t.ui_targets_resolved, "ui_targets_resolved");
     EXPECT_TRUE(!t.hud_overlay_already_hooked, "unmodified binary must have hud_overlay_already_hooked == false");
     EXPECT_TRUE(!t.imgui_push_id_str_already_hooked, "unmodified binary must have imgui_push_id_str_already_hooked == false");
-    EXPECT_EQ_U64(t.hud_overlay                - imgBase, 0x1323dc0ULL, "hud_overlay RVA");
-    EXPECT_EQ_U64(t.show_toast                 - imgBase, 0x0cc3270ULL, "show_toast RVA");
-    EXPECT_EQ_U64(t.imgui_begin                - imgBase, 0x181a1d0ULL, "imgui_begin RVA");
-    EXPECT_EQ_U64(t.imgui_end                  - imgBase, 0x1826af0ULL, "imgui_end RVA");
-    EXPECT_EQ_U64(t.imgui_button               - imgBase, 0x1884f30ULL, "imgui_button RVA");
-    EXPECT_EQ_U64(t.imgui_same_line            - imgBase, 0x17f8780ULL, "imgui_same_line RVA");
-    EXPECT_EQ_U64(t.imgui_text_colored         - imgBase, 0x1882790ULL, "imgui_text_colored RVA");
-    EXPECT_EQ_U64(t.imgui_push_style_color_u32 - imgBase, 0x17e66a0ULL, "imgui_push_style_color_u32 RVA");
-    EXPECT_EQ_U64(t.imgui_pop_style_color      - imgBase, 0x18205a0ULL, "imgui_pop_style_color RVA");
-    EXPECT_EQ_U64(t.imgui_set_next_window_pos  - imgBase, 0x17f3210ULL, "imgui_set_next_window_pos RVA");
-    EXPECT_EQ_U64(t.imgui_set_next_window_size - imgBase, 0x17f3250ULL, "imgui_set_next_window_size RVA");
-    EXPECT_EQ_U64(t.imgui_begin_child          - imgBase, 0x1829d10ULL, "imgui_begin_child RVA");
-    EXPECT_EQ_U64(t.imgui_end_child            - imgBase, 0x1826f80ULL, "imgui_end_child RVA");
-    EXPECT_EQ_U64(t.imgui_is_item_hovered      - imgBase, 0x1822de0ULL, "imgui_is_item_hovered RVA");
-    EXPECT_EQ_U64(t.imgui_set_tooltip          - imgBase, 0x182a010ULL, "imgui_set_tooltip RVA");
-    EXPECT_EQ_U64(t.imgui_push_id_str          - imgBase, 0x18145b0ULL, "imgui_push_id_str RVA");
-    EXPECT_EQ_U64(t.imgui_pop_id               - imgBase, 0x1823a70ULL, "imgui_pop_id RVA");
-    EXPECT_EQ_U64(t.imgui_get_io               - imgBase, 0x17ef7a0ULL, "imgui_get_io RVA");
-    EXPECT_EQ_U64(t.imgui_calc_text_size       - imgBase, 0x17efd40ULL, "imgui_calc_text_size RVA");
+    EXPECT_EQ_U64(t.hud_overlay                - imgBase, 0x1249a80ULL, "hud_overlay RVA");
+    EXPECT_EQ_U64(t.show_toast                 - imgBase, 0x0c5d4c0ULL, "show_toast RVA");
+    EXPECT_EQ_U64(t.imgui_begin                - imgBase, 0x173fa10ULL, "imgui_begin RVA");
+    EXPECT_EQ_U64(t.imgui_end                  - imgBase, 0x174c330ULL, "imgui_end RVA");
+    EXPECT_EQ_U64(t.imgui_button               - imgBase, 0x17aa770ULL, "imgui_button RVA");
+    EXPECT_EQ_U64(t.imgui_same_line            - imgBase, 0x171dfc0ULL, "imgui_same_line RVA");
+    EXPECT_EQ_U64(t.imgui_text_colored         - imgBase, 0x17a7fd0ULL, "imgui_text_colored RVA");
+    EXPECT_EQ_U64(t.imgui_push_style_color_u32 - imgBase, 0x170bee0ULL, "imgui_push_style_color_u32 RVA");
+    EXPECT_EQ_U64(t.imgui_pop_style_color      - imgBase, 0x1745de0ULL, "imgui_pop_style_color RVA");
+    EXPECT_EQ_U64(t.imgui_set_next_window_pos  - imgBase, 0x1718a50ULL, "imgui_set_next_window_pos RVA");
+    EXPECT_EQ_U64(t.imgui_set_next_window_size - imgBase, 0x1718a90ULL, "imgui_set_next_window_size RVA");
+    EXPECT_EQ_U64(t.imgui_begin_child          - imgBase, 0x174f550ULL, "imgui_begin_child RVA");
+    EXPECT_EQ_U64(t.imgui_end_child            - imgBase, 0x174c7c0ULL, "imgui_end_child RVA");
+    EXPECT_EQ_U64(t.imgui_is_item_hovered      - imgBase, 0x1748620ULL, "imgui_is_item_hovered RVA");
+    EXPECT_EQ_U64(t.imgui_set_tooltip          - imgBase, 0x174f850ULL, "imgui_set_tooltip RVA");
+    EXPECT_EQ_U64(t.imgui_push_id_str          - imgBase, 0x1739df0ULL, "imgui_push_id_str RVA");
+    EXPECT_EQ_U64(t.imgui_pop_id               - imgBase, 0x17492b0ULL, "imgui_pop_id RVA");
+    EXPECT_EQ_U64(t.imgui_get_io               - imgBase, 0x1714fe0ULL, "imgui_get_io RVA");
+    EXPECT_EQ_U64(t.imgui_calc_text_size       - imgBase, 0x1715580ULL, "imgui_calc_text_size RVA");
 
     // 5d. CRITICAL VERSION.dll (Mod Economy) compatibility test:
     // Patch ALL 6 shared targets (hud_overlay, imgui_push_id_str, handle_net_message, net_session_dtor,
@@ -745,8 +740,8 @@ bool Test5_AobVerificationAndE9Compat(const std::wstring& exePath) {
         const size_t dropOff  = static_cast<size_t>(t.net_peer_drop - textVA);
         EXPECT_TRUE(hudOff + 16 <= patchedText.size(), "hud_overlay prologue within .text");
         EXPECT_TRUE(pushIdOff + 7 <= patchedText.size(), "imgui_push_id_str prologue within .text");
-        EXPECT_TRUE(hnmOff + 19 <= patchedText.size() && dtorOff + 10 <= patchedText.size() &&
-                    leaveOff + 14 <= patchedText.size() && dropOff + 19 <= patchedText.size(),
+        EXPECT_TRUE(hnmOff + 17 <= patchedText.size() && dtorOff + 16 <= patchedText.size() &&
+                    leaveOff + 16 <= patchedText.size() && dropOff + 19 <= patchedText.size(),
                     "net sync prologues within .text");
 
         auto patchE9 = [&](size_t off, uint8_t seed) {
@@ -863,15 +858,15 @@ bool Test5_AobVerificationAndE9Compat(const std::wstring& exePath) {
                     "ResolveTargetsFromModule must reject g_local_outfit outside SizeOfImage");
         EXPECT_EQ_U64(outSmall.g_local_outfit, 0ULL, "cleared g_local_outfit on bounds failure");
 
-        // Restore real SizeOfImage -> must resolve all 26 targets
+        // Restore real SizeOfImage -> must resolve core 7 + co-op 6 offsets (inlined patch absent) + UI 19
         mNt->OptionalHeader.SizeOfImage = realSizeOfImage;
         dtcs::ResolvedTargets outOk{};
         std::string okDiag;
         EXPECT_TRUE(dtcs::ResolveTargetsFromModule(mappedBase, outOk, &okDiag),
                     "ResolveTargetsFromModule succeeds with real SizeOfImage");
-        EXPECT_EQ_U64(outOk.g_local_outfit - mappedBase, 0x1fe0678ULL, "mapped g_local_outfit RVA");
+        EXPECT_EQ_U64(outOk.g_local_outfit - mappedBase, 0x1e41938ULL, "mapped g_local_outfit RVA");
         EXPECT_TRUE(outOk.coop_targets_resolved, "mapped coop_targets_resolved");
-        EXPECT_EQ_U64(outOk.inlined_outfit_patch - mappedBase, 0x0e036b5ULL, "mapped inlined_outfit_patch RVA");
+        EXPECT_EQ_U64(outOk.inlined_outfit_patch, 0ULL, "mapped inlined_outfit_patch absent in staging5");
         EXPECT_TRUE(outOk.ui_targets_resolved, "mapped ui_targets_resolved");
     }
 
@@ -895,29 +890,29 @@ bool Test5_AobVerificationAndE9Compat(const std::wstring& exePath) {
             return true;
         };
 
-        // set_mouse_locked(win, locked) @ RVA 0x00989be0 (calls SDL_SetWindowRelativeMouseMode + toggles ImGuiConfigFlags_NoMouse)
-        if (!checkBytesAtRva(0x00989be0ULL, { 0x53, 0x48, 0x83, 0xEC, 0x20, 0x0F, 0xB6, 0xD2, 0x89, 0xD3 },
+        // set_mouse_locked(win, locked) @ RVA 0x0094b9f0 (calls SDL_SetWindowRelativeMouseMode + toggles ImGuiConfigFlags_NoMouse)
+        if (!checkBytesAtRva(0x0094b9f0ULL, { 0x53, 0x48, 0x83, 0xEC, 0x20, 0x0F, 0xB6, 0xD2, 0x89, 0xD3 },
                              "set_mouse_locked")) {
             return false;
         }
-        // main() LMB gate: cmp byte ptr [rax + 0xC8], 0 (io->WantCaptureMouse) @ RVA 0x00956878
-        if (!checkBytesAtRva(0x00956878ULL, { 0x80, 0xB8, 0xC8, 0x00, 0x00, 0x00, 0x00 },
+        // main() LMB gate: cmp byte ptr [rax + 0xC8], 0 (io->WantCaptureMouse) @ RVA 0x0091e760
+        if (!checkBytesAtRva(0x0091e760ULL, { 0x80, 0xB8, 0xC8, 0x00, 0x00, 0x00, 0x00 },
                              "main() io->WantCaptureMouse (+0xC8)")) {
             return false;
         }
-        // main() mouse-lock gate: cmp byte ptr [rax + 0xCA], 0 (io->WantTextInput) @ RVA 0x00957afa
-        if (!checkBytesAtRva(0x00957afaULL, { 0x80, 0xB8, 0xCA, 0x00, 0x00, 0x00, 0x00 },
+        // main() mouse-lock gate: cmp byte ptr [rax + 0xCA], 0 (io->WantTextInput) @ RVA 0x00924128
+        if (!checkBytesAtRva(0x00924128ULL, { 0x80, 0xB8, 0xCA, 0x00, 0x00, 0x00, 0x00 },
                              "main() io->WantTextInput (+0xCA)")) {
             return false;
         }
-        // ImGui_ImplSDL3_NewFrame: cmp byte ptr [rsi + 0x71], 0 (io->MouseDrawCursor) @ RVA 0x018b3ce6
-        if (!checkBytesAtRva(0x018b3ce6ULL, { 0x80, 0x7E, 0x71, 0x00 },
+        // ImGui_ImplSDL3_NewFrame: cmp byte ptr [rsi + 0x71], 0 (io->MouseDrawCursor) @ RVA 0x017d9526
+        if (!checkBytesAtRva(0x017d9526ULL, { 0x80, 0x7E, 0x71, 0x00 },
                              "ImGui_ImplSDL3_NewFrame io->MouseDrawCursor (+0x71)")) {
             return false;
         }
     }
 
-    std::printf("PASS: Test 5 (AOB 26/26 + co-op 7/7 + net-sync 4/4 + 6x 0xE9 compat + cursor/ImGuiIO + degradation + uniqueness)\n");
+    std::printf("PASS: Test 5 (staging5 AOB core 7 + co-op 6/opt-inlined + net-sync 4/4 + UI 19/19 + 6x 0xE9 compat + cursor/ImGuiIO + degradation + uniqueness)\n");
     return true;
 }
 
@@ -1496,7 +1491,8 @@ bool Test8_CoopOutfitResolutionAndPatch() {
         }
     }
 
-    // 8. Synthetic Core + Co-op AOB decoding test (kPatCoopRoleJoin + kPatCoopPlayerSlot dual cross-check; runs in CI!)
+    // 8. Synthetic Core + Co-op AOB decoding test (staging5 read_asset twin guard, optional inlined_outfit_patch,
+    //    kPatCoopRoleJoin + kPatCoopPlayerSlot dual cross-check; runs in CI!)
     {
         std::vector<uint8_t> synth(0x3000, 0xCCu);
         constexpr uintptr_t kSynthVA = 0x140001000ULL;
@@ -1508,23 +1504,38 @@ bool Test8_CoopOutfitResolutionAndPatch() {
             std::memcpy(synth.data() + dispOff, &rel, sizeof(rel));
         };
 
-        // Core 1: read_asset @ +0x100
+        // Core 1: real read_asset @ +0x100 (call get_pack_ptr disp32 = E8 F3 85 FF FF)
         put(0x100, {
-            0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,
-            0x48,0x81,0xEC,0x28,0x04,0x00,0x00,0x48,0x8D,0xBC,0x24,0x80,0x00,0x00,0x00,
-            0x49,0x89,0xCC,0x48,0x8D,0x74,0x24,0x70,0x48,0x89,0xD3
+            0x41,0x56,0x55,0x57,0x56,0x53, 0x48,0x83,0xC4,0x80,
+            0x48,0x8D,0x7C,0x24,0x70, 0xC6,0x44,0x24,0x70,0x00,
+            0x48,0x89,0xCE, 0x48,0x89,0xD3,
+            0x48,0x89,0x7C,0x24,0x60, 0x48,0xC7,0x44,0x24,0x68,0x00,0x00,0x00,0x00,
+            0xE8,0xF3,0x85,0xFF,0xFF, 0x48,0x85,0xC0, 0x74,0x56,
+            0x48,0x8B,0x56,0x08, 0x48,0x8B,0x0E, 0x4C,0x8D,0x44,0x24,0x60,
+            0xE8,0x4D,0xF0,0xFF,0xFF, 0x84,0xC0, 0x74,0x41
         });
-        // Core 2: asset_exists @ +0x200
-        put(0x200, {
-            0x57,0x56,0x53,0x48,0x81,0xEC,0x90,0x00,0x00,0x00,
-            0x48,0x8D,0x7C,0x24,0x50,0xC6,0x44,0x24,0x50,0x00,
-            0x48,0x89,0xCB,0x48,0x8D,0x74,0x24,0x40,0x48,0x89,0x7C,0x24,0x40,
+        // Duplicate staging5 twin @ +0x180 (disp32 shifted by -0x200: E8 F3 83 FF FF) — MUST NOT match!
+        put(0x180, {
+            0x41,0x56,0x55,0x57,0x56,0x53, 0x48,0x83,0xC4,0x80,
+            0x48,0x8D,0x7C,0x24,0x70, 0xC6,0x44,0x24,0x70,0x00,
+            0x48,0x89,0xCE, 0x48,0x89,0xD3,
+            0x48,0x89,0x7C,0x24,0x60, 0x48,0xC7,0x44,0x24,0x68,0x00,0x00,0x00,0x00,
+            0xE8,0xF3,0x83,0xFF,0xFF, 0x48,0x85,0xC0, 0x74,0x56,
+            0x48,0x8B,0x56,0x08, 0x48,0x8B,0x0E, 0x4C,0x8D,0x44,0x24,0x60,
+            0xE8,0x4D,0xEE,0xFF,0xFF, 0x84,0xC0, 0x74,0x41
+        });
+        // Core 2: asset_exists @ +0x240 (staging5: no push rdi, sub rsp 0x98, rsi)
+        put(0x240, {
+            0x56,0x53,0x48,0x81,0xEC,0x98,0x00,0x00,0x00,
+            0x48,0x8D,0x74,0x24,0x50, 0x48,0x89,0xCB,
+            0xC6,0x44,0x24,0x50,0x00, 0x48,0x89,0x74,0x24,0x40,
             0x48,0xC7,0x44,0x24,0x48,0x00,0x00,0x00,0x00,
-            0xE8,0,0,0,0, 0x48,0x8B,0x0B, 0x48,0x8B,0x53,0x08, 0x48,0x85,0xC0, 0x74,0x55,
-            0x49,0x89,0xF0, 0xE8,0,0,0,0, 0x84,0xC0, 0x0F,0x84,0xF5,0x00,0x00,0x00,
-            0xE8,0,0,0,0, 0x48,0x89,0xF2, 0x48,0x89,0xC1, 0xE8,0,0,0,0, 0x48,0x85,0xC0, 0x0F,0x95,0xC3
+            0xE8,0,0,0,0, 0x48,0x8B,0x0B, 0x48,0x8B,0x53,0x08, 0x48,0x85,0xC0, 0x74,0x53,
+            0x4C,0x8D,0x44,0x24,0x40, 0xE8,0,0,0,0, 0x84,0xC0, 0x0F,0x84,0xE9,0x00,0x00,0x00,
+            0xE8,0,0,0,0, 0x48,0x8D,0x54,0x24,0x40, 0x48,0x89,0xC1,
+            0xE8,0,0,0,0, 0x48,0x85,0xC0, 0x0F,0x95,0xC3
         });
-        // Core 3: emit_garments @ +0x400
+        // Core 3: emit_garments @ +0x400 (num_alt_outfits = 0x113C8)
         put(0x400, {
             0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,
             0x48,0x81,0xEC,0xA8,0x02,0x00,0x00,0x48,0x8B,0x79,0x08,
@@ -1534,18 +1545,8 @@ bool Test8_CoopOutfitResolutionAndPatch() {
         });
         putRel32(0x400 + 0x26 + 2, 0x400 + 0x26 + 6, 0x480);
         putRel32(0x400 + 0x2C + 2, 0x400 + 0x2C + 6, 0x2F00);
-        put(0x480, { 0x7E, 0x1E, 0x4C, 0x8B, 0x8F, 0x18, 0x14, 0x01, 0x00, 0x4D, 0x85, 0xC9 });
+        put(0x480, { 0x7E, 0x1E, 0x4C, 0x8B, 0x8F, 0xC8, 0x13, 0x01, 0x00, 0x4D, 0x85, 0xC9 });
         put(0x4A0, { 0x45, 0x31, 0xF6 });
-
-        // Core 4: g_local_outfit.ref2 / inlined_outfit_patch @ +0x600
-        put(0x600, {
-            0x8B,0x84,0x24,0x80,0x00,0x00,0x00, 0x85,0xC0, 0x0F,0x85,0,0,0,0,
-            0x8B,0x05,0,0,0,0, 0x31,0xD2,0x85,0xC0,0x0F,0x49,0xD0,
-            0x89,0x94,0x24,0x30,0x01,0x00,0x00, 0x48,0x8B,0x86,0xE0,0x24,0x01,0x00
-        });
-        putRel32(0x600 + 0x09 + 2, 0x600 + 0x09 + 6, 0x680);
-        putRel32(0x600 + 0x0F + 2, 0x600 + 0x0F + 6, 0x2F00);
-        put(0x680, { 0x0F,0x8E,0x10,0x00,0x00,0x00, 0x48,0x8B,0x8E,0x18,0x14,0x01,0x00, 0x48,0x85,0xC9 });
 
         // Core 5: game_operator_new @ +0x800
         put(0x800, {
@@ -1562,41 +1563,60 @@ bool Test8_CoopOutfitResolutionAndPatch() {
         });
         putRel32(0xA00 + 0x0F + 1, 0xA00 + 0x0F + 5, 0xB00);
 
-        // Co-op role join pattern @ +0xB80 (NetSession+0xA8 / 0x1BBC; Game+0x11B34 / 0x121E0 / 0x11A60)
+        // Co-op role join pattern @ +0xB80 (staging5: r12=NetSession*, rbx=Game*;
+        // NetSession+0xA8 / 0x1BA4; Game+0x11B14 / 0x121C0 / 0x11A28)
         put(0xB80, {
-            0x48,0x89,0xF2, 0x48,0x89,0xD9, 0xE8,0x55,0x54,0xFD,0xFF,
-            0x8B,0x83,0xA8,0x00,0x00,0x00,
-            0x48,0x89,0xF1,
-            0x89,0x86,0x34,0x1B,0x01,0x00,
-            0xE8,0x71,0x77,0x11,0x00,
-            0xC6,0x86,0xE0,0x21,0x01,0x00,0x01,
-            0x0F,0xB6,0x83,0xBC,0x1B,0x00,0x00,
-            0x88,0x86,0x60,0x1A,0x01,0x00
+            0x48,0x89,0xDA, 0x4C,0x89,0xE1, 0xE8,0xB5,0xE6,0xFD,0xFF,
+            0x41,0x8B,0x84,0x24,0xA8,0x00,0x00,0x00,
+            0x48,0x89,0xD9,
+            0x89,0x83,0x14,0x1B,0x01,0x00,
+            0xE8,0x4F,0x83,0x11,0x00,
+            0xC6,0x83,0xC0,0x21,0x01,0x00,0x01,
+            0x41,0x0F,0xB6,0x84,0x24,0xA4,0x1B,0x00,0x00,
+            0x88,0x83,0x28,0x1A,0x01,0x00
         });
 
-        // Co-op slot pattern @ +0xC00 (independent cross-check of local_player_id_off = 0x11B34)
+        // Co-op slot pattern @ +0xC00 (staging5: r15=Game*, rbx=slot; cross-check local_player_id = 0x11B14)
         put(0xC00, {
-            0x48,0x8B,0x86,0x38,0x1B,0x01,0x00, 0x46,0x8B,0x04,0xA8,
-            0x8B,0x86,0x34,0x1B,0x01,0x00, 0x41,0x39,0xC0, 0x0F,0x84,0x11,0x00,0x00,0x00,
-            0x48,0x8B,0x86,0x88,0x1C,0x01,0x00, 0x42,0x80,0x3C,0x28,0x00, 0x74,0x30,
-            0x80,0xBE,0xE2,0x21,0x01,0x00,0x00
+            0x49,0x8B,0x87,0x18,0x1B,0x01,0x00, 0x48,0x8D,0x14,0x9D,0x00,0x00,0x00,0x00,
+            0x44,0x8B,0x0C,0x98, 0x45,0x3B,0x8F,0x14,0x1B,0x01,0x00, 0x0F,0x84,0xE7,0x22,0x00,0x00,
+            0x49,0x8B,0x87,0x68,0x1C,0x01,0x00, 0x80,0x3C,0x18,0x00, 0x0F,0x84,0x87,0xE6,0xFF,0xFF,
+            0x41,0x80,0xBF,0xC2,0x21,0x01,0x00,0x00
         });
 
+        // 8a. staging5 mode: NO kPatLocalOutfitRef2 present -> core + coop MUST resolve with inlined_outfit_patch == 0!
         dtcs::ResolvedTargets st{};
         std::string sdiag;
         EXPECT_TRUE(dtcs::ResolveCoreTargetsFromText(synth.data(), synth.size(), kSynthVA, st, &sdiag),
-                    "synthetic core+coop AOB must succeed");
-        EXPECT_TRUE(st.coop_targets_resolved, "synthetic coop_targets_resolved must be true");
-        EXPECT_EQ_U64(st.inlined_outfit_patch, kSynthVA + 0x600ULL, "synthetic inlined_outfit_patch VA");
-        EXPECT_EQ_U64(st.game_local_player_id_off, 0x11B34ULL, "synthetic local_player_id_off");
-        EXPECT_EQ_U64(st.game_in_multiplayer_off, 0x121E0ULL, "synthetic in_multiplayer_off");
-        EXPECT_EQ_U64(st.game_is_net_host_off, 0x11A60ULL, "synthetic is_net_host_off");
-        EXPECT_EQ_U64(st.game_num_alt_outfits_off, 0x11418ULL, "synthetic num_alt_outfits_off");
+                    "synthetic staging5 core+coop AOB without ref2 must succeed");
+        EXPECT_EQ_U64(st.read_asset, kSynthVA + 0x100ULL, "read_asset must pick 0x85 and skip 0x83 twin");
+        EXPECT_TRUE(st.coop_targets_resolved, "synthetic coop_targets_resolved must be true without ref2");
+        EXPECT_EQ_U64(st.inlined_outfit_patch, 0ULL, "inlined_outfit_patch must be 0 when ref2 absent");
+        EXPECT_EQ_U64(st.game_local_player_id_off, 0x11B14ULL, "synthetic local_player_id_off");
+        EXPECT_EQ_U64(st.game_in_multiplayer_off, 0x121C0ULL, "synthetic in_multiplayer_off");
+        EXPECT_EQ_U64(st.game_is_net_host_off, 0x11A28ULL, "synthetic is_net_host_off");
+        EXPECT_EQ_U64(st.game_num_alt_outfits_off, 0x113C8ULL, "synthetic num_alt_outfits_off");
         EXPECT_EQ_U64(st.net_session_local_player_id_off, 0xA8ULL, "synthetic net_session_local_player_id_off");
-        EXPECT_EQ_U64(st.net_session_is_host_off, 0x1BBCULL, "synthetic net_session_is_host_off");
+        EXPECT_EQ_U64(st.net_session_is_host_off, 0x1BA4ULL, "synthetic net_session_is_host_off");
+
+        // 8b. Optional legacy mode: add kPatLocalOutfitRef2 @ +0x600 -> inlined_outfit_patch MUST resolve!
+        put(0x600, {
+            0x8B,0x84,0x24,0x80,0x00,0x00,0x00, 0x85,0xC0, 0x0F,0x85,0,0,0,0,
+            0x8B,0x05,0,0,0,0, 0x31,0xD2,0x85,0xC0,0x0F,0x49,0xD0,
+            0x89,0x94,0x24,0x30,0x01,0x00,0x00, 0x48,0x8B,0x86,0xE0,0x24,0x01,0x00
+        });
+        putRel32(0x600 + 0x09 + 2, 0x600 + 0x09 + 6, 0x680);
+        putRel32(0x600 + 0x0F + 2, 0x600 + 0x0F + 6, 0x2F00);
+        put(0x680, { 0x0F,0x8E,0x10,0x00,0x00,0x00, 0x48,0x8B,0x8E,0xC8,0x13,0x01,0x00, 0x48,0x85,0xC9 });
+
+        dtcs::ResolvedTargets stOpt{};
+        EXPECT_TRUE(dtcs::ResolveCoreTargetsFromText(synth.data(), synth.size(), kSynthVA, stOpt, &sdiag),
+                    "synthetic core+coop AOB with optional ref2 must succeed");
+        EXPECT_TRUE(stOpt.coop_targets_resolved, "coop_targets_resolved with ref2");
+        EXPECT_EQ_U64(stOpt.inlined_outfit_patch, kSynthVA + 0x600ULL, "optional inlined_outfit_patch VA");
 
         // Mismatched local_player_id cross-check must reject coop targets safely while keeping core 7!
-        synth[0xC00 + 0x0D] ^= 0x04u;
+        synth[0xC00 + 0x16] ^= 0x04u;
         dtcs::ResolvedTargets mismatch{};
         EXPECT_TRUE(dtcs::ResolveCoreTargetsFromText(synth.data(), synth.size(), kSynthVA, mismatch, &sdiag),
                     "core 7 must survive coop local_player_id mismatch");
@@ -1705,21 +1725,29 @@ bool Test9_CoopSkinSyncCodecAndNetAob() {
             std::memcpy(synth.data() + off, b.data(), b.size());
         };
 
-        // handle_net_message @ +0x100 (prologue 19B + body at +0x16D)
-        put(0x100, { 0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x81,0xEC,0x18,0x0B,0x00,0x00 });
-        put(0x16D, { 0x49,0x89,0xCE,0x48,0x89,0xD3,0x4C,0x89,0xC5,0x4D,0x89,0xCC,0x48,0x8D,0xB4,0x24,0x5F,0x0A,0x00,0x00,0x48,0x83,0xE6,0xE0,0x49,0x83,0x79,0x08,0x00 });
-        // net_session_dtor @ +0x300 (prologue 10B + body at +0x30A)
-        put(0x300, { 0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53 });
-        put(0x30A, { 0x48,0x83,0xEC,0x20,0x48,0x8B,0x1D,0x0B,0x58,0x43,0x01,0x48,0x89,0xCF,0x48,0x85,0xDB,0x74,0x2D });
-        // net_session_leave @ +0x400 (prologue 14B + body at +0x40E)
-        put(0x400, { 0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x83,0xEC,0x70 });
-        put(0x40E, { 0xC5,0xF8,0x11,0x74,0x24,0x40,0xC5,0xF8,0x11,0x7C,0x24,0x50,0xC5,0x78,0x11,0x44,0x24,0x60,0xC4,0x41,0x39,0xEF,0xC0 });
-        // net_peer_drop @ +0x500 (prologue 19B + body at +0x513 with peers_data_off = 0x1460)
-        put(0x500, { 0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x81,0xEC,0xC8,0x00,0x00,0x00 });
+        // handle_net_message @ +0x100 (staging5: __chkstk frame 0x1398, prologue 17B + body at +0x173)
+        put(0x100, { 0x41,0x57,0xB8,0x98,0x13,0x00,0x00,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53 });
+        put(0x173, {
+            0x49,0x89,0xCD,0x49,0x89,0xD4,0x4C,0x89,0xC3,0x4C,0x89,0xCD,
+            0x48,0x8D,0x84,0x24,0xDF,0x12,0x00,0x00,0x48,0x83,0xE0,0xE0,
+            0x49,0x89,0xC7,0x49,0x83,0x79,0x08,0x00
+        });
+        // net_session_dtor @ +0x300 (staging5: prologue 16B + body at +0x310)
+        put(0x300, { 0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x83,0xEC,0x38 });
+        put(0x310, { 0x48,0x89,0xCD,0x48,0x8D,0x0D,0x46,0xF7,0x2D,0x01,0xE8,0xC1,0xA0,0x73,0x00,0x48,0x8B,0x3D });
+        // net_session_leave @ +0x400 (staging5: prologue 16B + body at +0x410)
+        put(0x400, { 0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x83,0xEC,0x68 });
+        put(0x410, {
+            0xC5,0xF8,0x11,0x74,0x24,0x50,
+            0x48,0x8D,0x3D,0xF3,0x3B,0xF0,0x00,
+            0x4C,0x8D,0x25,0xFC,0x3B,0xF0,0x00,
+            0x48,0x89,0xCE,0xC5,0xF9,0x10,0xF1,0xE8
+        });
+        // net_peer_drop @ +0x500 (staging5: prologue 19B + body at +0x513 with peers_data_off = 0x1460)
+        put(0x500, { 0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x81,0xEC,0xB8,0x01,0x00,0x00 });
         put(0x513, {
-            0xC5,0xF8,0x11,0xB4,0x24,0xA0,0x00,0x00,0x00,
-            0xC5,0xF8,0x11,0xBC,0x24,0xB0,0x00,0x00,0x00,
-            0x48,0x8D,0x3D,0x44,0xF8,0xFB,0x00,
+            0xC5,0xF8,0x11,0xB4,0x24,0xA0,0x01,0x00,0x00,
+            0x48,0x8D,0x3D,0x2D,0xDA,0xED,0x00,
             0x48,0x8B,0x81,0x60,0x14,0x00,0x00,
             0x4E,0x8B,0x24,0xC0,0x49,0x89,0xCD,0x49,0x8B,0x0C,0x24
         });
