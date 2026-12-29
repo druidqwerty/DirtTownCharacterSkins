@@ -104,6 +104,24 @@ bool ParseQuotedString(std::string_view raw, std::string& out) {
     return false;
 }
 
+// The writer uses a single-line TOML array of plain, quoted ASCII IDs. Do not
+// interpret indices or resolve missing IDs here: they may belong to a newer pack.
+void ParseFavorites(std::string_view value, Config& cfg) {
+    if (value.size() < 2 || value.front() != '[' || value.back() != ']') return;
+    value = value.substr(1, value.size() - 2);
+    cfg.favorite_skins.clear();
+    while (!value.empty() && cfg.favorite_skins.size() < kMaxFavorites) {
+        const auto comma = value.find(',');
+        const auto item = TrimAscii(value.substr(0, comma));
+        if (item.size() >= 3 && (item.front() == '"' || item.front() == '\'') && item.back() == item.front()) {
+            const auto id = item.substr(1, item.size() - 2);
+            if (IsValidSkinId(id)) cfg.favorite_skins.emplace(id);
+        }
+        if (comma == std::string_view::npos) break;
+        value.remove_prefix(comma + 1);
+    }
+}
+
 bool ParseBoolValue(std::string_view raw, bool& out) {
     const std::string_view sv = TrimAscii(raw);
     if (sv == "true") {
@@ -243,6 +261,7 @@ bool ParseConfigToml(std::string_view content, Config& out, std::string* errOut)
     }
 
     bool activeSection = true; // Accept root-level keys and [settings]
+    std::string pendingFavorites;
     size_t pos = 0;
     while (pos <= content.size()) {
         size_t nl = content.find('\n', pos);
@@ -258,6 +277,19 @@ bool ParseConfigToml(std::string_view content, Config& out, std::string* errOut)
         const std::string_view clean = TrimAscii(StripComment(line));
         if (clean.empty()) {
             continue;
+        }
+        if (!pendingFavorites.empty()) {
+            if (clean.front() == '[' || clean.find('=') != std::string_view::npos) {
+                pendingFavorites.clear(); // Malformed array: do not swallow the next setting.
+            } else {
+                pendingFavorites.push_back(' ');
+                pendingFavorites.append(clean);
+                if (clean.back() == ']') {
+                    ParseFavorites(pendingFavorites, out);
+                    pendingFavorites.clear();
+                }
+                continue;
+            }
         }
         if (clean.front() == '[' && clean.back() == ']') {
             const std::string_view sec = TrimAscii(clean.substr(1, clean.size() - 2));
@@ -283,6 +315,11 @@ bool ParseConfigToml(std::string_view content, Config& out, std::string* errOut)
             } else if (ParseNonNegInt(val, idx)) {
                 out.selected_skin = std::to_string(idx);
             }
+        } else if (key == "favorite_skins") {
+            if (!val.empty() && val.front() == '[' && val.back() != ']') pendingFavorites.assign(val);
+            else ParseFavorites(val, out);
+        } else if (key == "open_on_start") {
+            ParseBoolValue(val, out.open_on_start);
         } else if (key == "language") {
             std::string s;
             if (ParseQuotedString(val, s)) {
@@ -322,6 +359,16 @@ std::string SerializeConfigToml(const Config& cfg) {
     out.append("toggle_key = \"");
     out.append(NormalizeToggleKey(cfg.toggle_key));
     out.append("\"\n");
+    out.append("favorite_skins = [");
+    size_t written = 0;
+    for (const auto& id : cfg.favorite_skins) {
+        if (!IsValidSkinId(id)) continue;
+        if (written == kMaxFavorites) break;
+        if (written++) out.append(", ");
+        out.append("\"").append(id).append("\"");
+    }
+    out.append("]\nopen_on_start = ");
+    out.append(cfg.open_on_start ? "true\n" : "false\n");
     out.append("show_startup_toast = ");
     out.append(cfg.show_startup_toast ? "true\n" : "false\n");
     out.append("show_change_toast = ");
@@ -435,7 +482,7 @@ int ResolveSelectedOutfitIndex(const Config& cfg, const SkinsCatalog& catalog) {
         }
     }
 
-    // Numeric index fallback ("0" .. "43")
+    // Legacy numeric index, bounded by the installed catalog.
     int numericIdx = 0;
     if (ParseNonNegInt(sel, numericIdx)) {
         return std::clamp(numericIdx, 0, totalOutfits - 1);

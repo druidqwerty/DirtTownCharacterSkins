@@ -1,59 +1,44 @@
-title=Dirt Town: Набор скинов персонажей (40 3D-образов + Гардероб F8) [Гайд • GitHub]
+# Offline draft only. Do not submit while Workshop item 3862873969 is unavailable.
+title=Dirt Town: Набор скинов персонажей (48 образов, F8) [Гайд • GitHub]
 visibility=public
 description=[url=https://boosty.to/lrgpp][img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/21b189542f765dcfb72520812d522a53985c4cfe/docs/banner-ru.png[/img][/url]
 description=Бесплатно, исходники открыты. Код пишет нейросеть, а с меня — постановка задач, тесты и время. Если мод сделал игру лучше: [url=https://boosty.to/lrgpp]поддержать на Boosty[/url].
 description=
-description=[h1]Dirt Town: Набор скинов персонажей — 40 3D-образов (v1.2.2)[/h1]
+description=[h1]Гардероб для Dirt Town • v1.3.0[/h1]
+description=Переодевайтесь прямо на карте: от дорожного рабочего до спасателя с дыхательным аппаратом. В [b]F8[/b] доступны 48 комплектов с объёмным снаряжением для лета и зимы и 4 стандартных образа. Инструменты на одежде декоративные.
 description=
-description=[img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/bdc38961f5c4d8941f4655d26c9ce4ac27385129/docs/preview_grid.png[/img]
-description=[img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/bdc38961f5c4d8941f4655d26c9ce4ac27385129/docs/preview_grid_2.png[/img]
+description=[b]Нужна ветка staging5. Подписка содержит только инструкцию и лицензию.[/b] Файлы мода — на GitHub. При обновлении замените и DLL, и папку с одеждой.
 description=
-description=[b]Character Skins Pack[/b] добавляет [b]40 уникальных 3D-скинов[/b] в стиле Dirt Town и [b]Гардероб F8 (RU / EN)[/b]!
-description=
-description=[h2]Новое в v1.2.2 (staging5)[/h2]
-description=Обновлены все AOB-сигнатуры, RVA и смещения структур под Dirt Town [b]staging5[/b] (0.2.0 d92831bb5c11, билд Steam 27700264). Сохранены кооп-синхронизация [code]0x7D[/code] и цепочка всех 6 общих хуков с [code]VERSION.dll[/code].
-description=
-description=[h2]ОБЯЗАТЕЛЬНО: ветка staging5[/h2]
-description=ПКМ по [b]Dirt Town[/b] -> [b]Свойства[/b] -> [b]Версии и бета-версии[/b] -> [b]staging5[/b] (0.2.0, билд 27700264, код не нужен).
-description=
-description=[h2]Все 40 3D-скинов (4 категории)[/h2]
+description=[h2]Что нового[/h2]
 description=[list]
-description=[*][b]Стройка (10):[/b] Строитель-монтажник, Дорожный рабочий, Главный инженер, Бетонщик, Плотник, Асфальтоукладчик, Монтажник металлоконструкций, Каменщик-облицовщик, Промышленный маляр, Монтажник трубопроводов.
-description=[*][b]Тяжёлая техника (11):[/b] Оператор экскаватора, Водитель самосвала, Шахтёр, Крановщик-высотник, Механик, Буровик, Бульдозерист, Сопровождение негабарита, Водитель бензовоза, Грейдерист, Бригадир тяжёлого крана.
-description=[*][b]Специалисты (10):[/b] Сварщик, Пожарный-спасатель, Подрывник, Электрик, Фельдшер, Специалист химзащиты, Мастер-гидравлик, Горноспасатель, Охрана карьера, Инженер-геолог.
-description=[*][b]Экспедиция (9):[/b] Лесоруб, Геодезист, Арктический водитель, Экспедиционник, Эвакуатор болот, Таёжный егерь, Горный альпинист, Водитель пустыни, Ночная смена.
-description=[/list]
-description=[b]120 мешей [code].skin[/code][/b] (лето/зима + головные уборы) и [b]320 текстур [code]1024x1024[/code] PNG[/b] — процедурный Blender + Python без нейросетей и файлов игры. 4 ванильных скина сохранены.
-description=
-description=[h2]Гардероб (F8)[/h2]
-description=[list]
-description=[*]Клавиша [b]F8[/b] ([code]F7..F10[/code]): категории со счётчиками, смена скина на лету, язык RU/EN.
-description=[*]Управление мышью или с клавиатуры ([code]Up[/code]/[code]Down[/code]/[code]PgUp[/code]/[code]PgDn[/code]/[code]Left[/code]/[code]Right[/code]/[code]R[/code]/[code]Esc[/code]). Выбор пишется в [code]character_skins_config.toml[/code].
-description=[*]Совместим с [b]Mod Economy[/b] ([code]VERSION.dll[/code]) и [b]Dirt Town Radio[/b] ([code]WINMM.dll[/code]).
+description=[*][b]«Новинки» — восемь профессий.[/b] Монтажник стекла, кабельщик, шиномонтажник, машинист насоса, пилот дрона, полевой фотограф, речной проводник и метеонаблюдатель. В рабочих категориях они тоже на месте.
+description=[*][b]Примерка.[/b] Нажмите P, полистайте образы. Только вы видите, что примеряете. Enter — надеть, P ещё раз или закрытие гардероба — вернуться к своему образу.
+description=[*][b]Избранное.[/b] Нажмите F, чтобы отметить текущий образ или убрать отметку. Можно отметить даже во время примерки. Список сохранится после перезапуска.
+description=[*][b]Случайный выбор без повторов.[/b] Нажимайте R в любом разделе, в том числе в избранном: каждый образ выпадет один раз за круг.
 description=[/list]
 description=
-description=[h2]Установка (гайд)[/h2]
-description=По правилам Steam Workshop Dirt Town файлы [code].dll[/code] и установщики не выкладываются в Мастерскую — эта страница служит гайдом, файлы качаются с GitHub (с SLSA Build Provenance):
+description=[img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/1cf5af40d7463debaed8d696a69835d369e594b1/docs/preview_grid_3.png[/img]
+description=[img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/1cf5af40d7463debaed8d696a69835d369e594b1/docs/preview_grid.png[/img]
+description=[img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/1cf5af40d7463debaed8d696a69835d369e594b1/docs/preview_grid_2.png[/img]
+description=
+description=[h2]Установка и управление[/h2]
 description=[olist]
-description=[*][b]Способ 1 (1 клик, рекомендуется):[/b] текстовый [code]DirtTownModInstaller.bat[/code] — [code]github.com/druidqwerty/DirtTownModInstaller/releases/latest[/code]. Ставит/обновляет до [b]v1.2.2[/b], проверяет [code]staging5[/code], бэкапит сейвы и сверяет SHA-256.
-description=[*][b]Способ 2 (вручную):[/b] скачайте [code]DirtTownCharacterSkins-v1.2.2-win64.zip[/code] — [code]github.com/druidqwerty/DirtTownCharacterSkins/releases/latest[/code] и распакуйте [b]dxgi.dll[/b] + [b]character_skins/[/b] рядом с [code]dirttown.exe[/code].
+description=[*]В Steam: Dirt Town → Свойства → Версии и бета-версии → [b]staging5[/b] (сборка 27700264). Закройте игру.
+description=[*]Возьмите [url=https://github.com/druidqwerty/DirtTownModInstaller/releases/latest]Dirt Town Mod Installer[/url] и выберите Character Skins. Или скачайте [url=https://github.com/druidqwerty/DirtTownCharacterSkins/releases/tag/v1.3.0]DirtTownCharacterSkins-v1.3.0-win64.zip[/url] и скопируйте [b]dxgi.dll и character_skins/[/b] рядом с dirttown.exe. Оставьте свой character_skins_config.toml. Не заменяйте чужой загрузчик.
+description=[*]Переключитесь на вид от третьего лица (C/V) и нажмите F8. В обычном режиме клик по строке или стрелки вверх/вниз сразу меняют образ. Влево/вправо — фильтр, Esc — закрыть. Клавишу открытия можно поменять на F7–F10, язык — на RU или EN.
 description=[/olist]
 description=
-description=[h2]Безопасность и кооп[/h2]
-description=[list]
-description=[*]Сверьте SHA-256 с SHA256SUMS.txt релиза. Неподписанная DLL может вызвать эвристическое предупреждение. Поиск по хешу: [url=https://www.virustotal.com/gui/home/search]VirusTotal[/url].
-description=[*][b]Save-Guard:[/b] Можно добавить и убрать на текущем сохранении. Сейвы и data.pack не меняются. Закройте игру и удалите только dxgi.dll этого мода и character_skins/. Не заменяйте чужой загрузчик.
-description=[*]Открытый код: [code]dxgi.dll[/code] импортирует только [code]KERNEL32.dll[/code] и пробрасывает 20 экспортов в [code]System32\dxgi.dll[/code]. Сборка GitHub Actions + SLSA Build Provenance.
-description=[*][b]Исходники:[/b] [code]github.com/druidqwerty/DirtTownCharacterSkins[/code]
-description=[/list]
+description=[b]Кооп:[/b] установите v1.3.0 у хоста и друзей, чтобы видеть все образы. Если на другом ПК не хватает комплекта, там отобразится стандартный. Избранное остаётся у вас.
+description=[b]Save-Guard:[/b] можно ставить и убирать на текущем сохранении. Мод не меняет сейвы и data.pack. Для удаления закройте игру и уберите только dxgi.dll этого мода и character_skins/.
+description=[b]Проверка:[/b] сверьте SHA-256 с SHA256SUMS.txt и аттестацией сборки GitHub. Неподписанная DLL может вызвать эвристическое предупреждение. [url=https://www.virustotal.com/gui/home/search]Поиск по хешу на VirusTotal[/url] • [url=https://github.com/druidqwerty/DirtTownCharacterSkins/blob/v1.3.0/src/dxgi_proxy.cpp]Исходный код прокси[/url] • [url=https://github.com/druidqwerty/DirtTownCharacterSkins]Подробности на GitHub[/url]
 description=
 description=[h2]Мои моды для Dirt Town[/h2]
 description=[list]
-description=[*][b]Dirt Town Mod Installer[/b] (текстовый [code].bat[/code]): [code]github.com/druidqwerty/DirtTownModInstaller/releases/latest[/code]
-description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862247526]Dirt Town: Mod Economy[/url] — экономика, продажа, тест-драйв и кооп
-description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862616563]Dirt Town Radio[/url] — радио Яндекс Музыки в кабине
-description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3864281015]Dirt Town: Fast Load[/url] — ускорение загрузки превью
-description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862313240]Mercedes-Benz G 350 d | Пак Station Wagon 4.5[/url] — 8 версий W464 G 350 d
+description=[*][url=https://github.com/druidqwerty/DirtTownModInstaller/releases/latest]Dirt Town Mod Installer[/url] — установка и восстановление модов
+description=[*][url=https://github.com/druidqwerty/DirtTownModEconomy]Mod Economy[/url] — покупка, продажа и тест-драйв техники
+description=[*][url=https://github.com/druidqwerty/DirtTownRadio]Dirt Town Radio[/url] — Яндекс Музыка в кабине
+description=[*][url=https://github.com/druidqwerty/DirtTownFastLoad]Fast Load[/url] — кэш превью для ускорения загрузки
+description=[*][url=https://github.com/druidqwerty/DirtTownG350d]Mercedes-Benz G 350 d | Station Wagon 4.5[/url] — семь машин и прицеп
 description=[/list]
 description=
 description=© 2026 druidqwerty. Лицензия MIT.

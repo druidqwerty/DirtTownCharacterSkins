@@ -417,6 +417,8 @@ bool Test4_ConfigRoundTripAndResolution() {
 
     dtcs::Config orig{};
     orig.selected_skin = "site_foreman";
+    orig.favorite_skins = { "site_foreman", "vanilla_0", "not-installed" };
+    orig.open_on_start = true;
     orig.language = "ru";
     orig.toggle_key = "F9";
     orig.show_startup_toast = false;
@@ -444,6 +446,15 @@ bool Test4_ConfigRoundTripAndResolution() {
     EXPECT_TRUE(loaded.loaded_from_file, "loaded_from_file flag");
     EXPECT_TRUE(loaded.selected_skin == "site_foreman", "selected_skin round-trip");
     EXPECT_TRUE(loaded.language == "ru", "language round-trip");
+    EXPECT_TRUE(loaded.favorite_skins == orig.favorite_skins && loaded.open_on_start, "favorites and accessibility flag on disk");
+    dtcs::Config legacy{};
+    EXPECT_TRUE(dtcs::ParseConfigToml("selected_skin = 'road_crew'\ntoggle_key = 'F10'\n", legacy) &&
+                legacy.favorite_skins.empty() && !legacy.open_on_start && legacy.selected_skin == "road_crew" &&
+                legacy.toggle_key == "F10", "v1.2 config keeps selection and controls");
+    EXPECT_TRUE(dtcs::ParseConfigToml("[settings]\nfavorite_skins = [\"vanilla_3\", 'road_crew', 'road_crew', 'bad/id', \"\", 0, 'missing',] # test\n", legacy) &&
+                legacy.favorite_skins.size() == 3 && legacy.favorite_skins.count("missing") &&
+                legacy.favorite_skins.count("vanilla_3") && legacy.favorite_skins.count("road_crew"),
+                "favorites deduplicate, retain unmatched IDs and discard malformed entries");
     EXPECT_TRUE(dtcs::ShouldUseRussian(loaded), "ShouldUseRussian(ru)");
     EXPECT_TRUE(loaded.toggle_key == "F9", "toggle_key round-trip");
     EXPECT_EQ_U64(dtcs::ToggleKeyToVk(loaded.toggle_key), 0x78ULL, "F9 VK code");
@@ -481,6 +492,16 @@ bool Test4_ConfigRoundTripAndResolution() {
     EXPECT_TRUE(dtcs::NormalizeToggleKey("F12") == "F8", "invalid toggle_key normalizes to F8");
     EXPECT_TRUE(dtcs::NormalizeToggleKey("f10") == "F10", "lowercase f10 normalizes to F10");
 
+    EXPECT_TRUE(dtcs::ParseConfigToml("favorite_skins = [ # favorites\r\n  'vanilla_1',\n\n # saved looks\n \"road_crew\",\n]\nopen_on_start = true\n", legacy) &&
+                legacy.favorite_skins.size() == 2 && legacy.favorite_skins.count("road_crew") && legacy.open_on_start,
+                "multi-line array preserves quoted IDs, trailing comma, CRLF and comments");
+    std::string many = "favorite_skins = [";
+    for (size_t i = 0; i < dtcs::kMaxFavorites + 20; ++i) many += "'entry_" + std::to_string(i) + "',";
+    many += "]\n";
+    EXPECT_TRUE(dtcs::ParseConfigToml(many, legacy) && legacy.favorite_skins.size() == dtcs::kMaxFavorites,
+                "bounded favorites array");
+    EXPECT_TRUE(dtcs::ParseConfigToml("favorite_skins = [\"road_crew\"\nopen_on_start = true\n", legacy) &&
+                legacy.favorite_skins.empty() && legacy.open_on_start, "truncated array cannot consume unrelated settings");
     std::printf("PASS: Test 4 (character_skins_config.toml atomic round-trip & outfit resolution)\n");
     return true;
 }
@@ -1145,6 +1166,12 @@ struct State {
     int fullWidthAutoHeightRows = 0;
     bool sawNegativeChildY = false;
     bool sawHardcodedSameLine = false;
+    std::string click;
+    std::vector<std::string> labels;
+    int styleDepth = 0;
+    int windowDepth = 0;
+    int childDepth = 0;
+    int idDepth = 0;
 };
 
 State g_s{};
@@ -1183,17 +1210,20 @@ void __fastcall SetNextWinSize(const dtcs::ui::PodVec2* sz, int cond) {
 }
 bool __fastcall Begin(const char*, bool*, int flags) {
     g_s.lastFlags = flags;
+    ++g_s.windowDepth;
     return true;
 }
-void __fastcall End() {}
+void __fastcall End() { --g_s.windowDepth; }
 bool __fastcall BeginChild(const char*, const dtcs::ui::PodVec2* sz, int, int) {
+    ++g_s.childDepth;
     if (sz && sz->y < 0.0f) {
         g_s.sawNegativeChildY = true;
     }
     return true;
 }
-void __fastcall EndChild() {}
+void __fastcall EndChild() { --g_s.childDepth; }
 bool __fastcall Button(const char* label, const dtcs::ui::PodVec2* sz) {
+    g_s.labels.emplace_back(label ? label : "");
     if (sz) {
         if (sz->y > 0.0f && sz->y < g_s.fontH * 1.15f) {
             g_s.slicedOrClippedBtn = true;
@@ -1209,6 +1239,10 @@ bool __fastcall Button(const char* label, const dtcs::ui::PodVec2* sz) {
             ++g_s.fullWidthAutoHeightRows;
         }
     }
+    if (!g_s.click.empty() && label && std::strstr(label, g_s.click.c_str())) {
+        g_s.click.clear();
+        return true;
+    }
     return false;
 }
 void __fastcall SameLine(float offsetX, float) {
@@ -1217,12 +1251,12 @@ void __fastcall SameLine(float offsetX, float) {
     }
 }
 void __cdecl TextColored(const dtcs::ui::PodVec4*, const char*, ...) {}
-void __fastcall PushStyleCol(int, uint32_t) {}
-void __fastcall PopStyleCol(int) {}
+void __fastcall PushStyleCol(int, uint32_t) { ++g_s.styleDepth; }
+void __fastcall PopStyleCol(int count) { g_s.styleDepth -= count; }
 bool __fastcall IsHovered(int) { return false; }
 void __cdecl SetTooltip(const char*, ...) {}
-void __fastcall PushIdStr(const char*) {}
-void __fastcall PopId() {}
+void __fastcall PushIdStr(const char*) { ++g_s.idDepth; }
+void __fastcall PopId() { --g_s.idDepth; }
 
 dtcs::ui::ImGuiApi MakeApi() {
     dtcs::ui::ImGuiApi api{};
@@ -1891,6 +1925,269 @@ bool Test11_SessionBoundaries() {
     return true;
 }
 
+struct WardrobeFixture {
+    dtcs::Config config{};
+    dtcs::SkinsCatalog catalog{};
+    dtcs::ui::WardrobeContext ctx{};
+    int equipped = 0;
+    int commits = 0;
+    int edits = 0;
+    std::string persisted;
+    bool balanced = true;
+
+    WardrobeFixture() {
+        using namespace mock_wardrobe_ui;
+        dtcs::ui::ResetUiState();
+        dtcs::ui::SetPanelOpen(true);
+        g_s = State{};
+        SetDisp(3840, 2160);
+        for (int i = 1; i <= 48; ++i) {
+            dtcs::SkinEntry entry;
+            entry.id = "crew_" + std::to_string(i);
+            entry.name_en = "Crew " + std::to_string(i);
+            entry.name_ru = "Рабочий " + std::to_string(i);
+            entry.category = i % 2 ? "construction" : "expedition";
+            if (i > 40) entry.collection = "field_crew";
+            catalog.skins.push_back(std::move(entry));
+        }
+        ctx.imgui = MakeApi();
+        ctx.catalog = &catalog;
+        ctx.config = &config;
+        ctx.total_outfits = 52;
+        ctx.avatar_injected = true;
+        ctx.user = this;
+        ctx.on_select_outfit = [](void* user, int idx, bool) {
+            auto& f = *static_cast<WardrobeFixture*>(user);
+            f.equipped = idx;
+            ++f.commits;
+            f.config.selected_skin = dtcs::OutfitIndexToSkinId(idx, f.catalog);
+            f.persisted = dtcs::SerializeConfigToml(f.config);
+        };
+        ctx.on_config_changed = [](void* user) {
+            auto& f = *static_cast<WardrobeFixture*>(user);
+            ++f.edits;
+            f.persisted = dtcs::SerializeConfigToml(f.config);
+        };
+    }
+    ~WardrobeFixture() { dtcs::ui::ResetUiState(); }
+    void Frame(const char* click = "") {
+        auto& state = mock_wardrobe_ui::g_s;
+        state.click = click;
+        state.labels.clear();
+        state.fullWidthAutoHeightRows = 0;
+        ctx.active_outfit_index = equipped;
+        dtcs::ui::RenderWardrobeOverlay(ctx);
+        ctx.nav = {};
+        balanced = balanced && !state.idDepth && !state.windowDepth && !state.childDepth &&
+                   !state.styleDepth && !state.slicedOrClippedBtn && state.click.empty();
+    }
+    bool Saw(const char* label) const {
+        const auto& labels = mock_wardrobe_ui::g_s.labels;
+        return std::any_of(labels.begin(), labels.end(), [&](const std::string& s) {
+            return s.find(label) != std::string::npos;
+        });
+    }
+};
+
+bool Test12_FavoritesAndCollections() {
+    WardrobeFixture f;
+    f.config.favorite_skins.insert("not_in_this_catalog");
+    f.Frame("##cat_fav");
+    EXPECT_TRUE(f.Saw("Favorites (0)") && !mock_wardrobe_ui::g_s.fullWidthAutoHeightRows, "ignore missing favorites without remapping them to vanilla");
+    f.Frame("##dtcs_next");
+    f.Frame("##dtcs_rnd");
+    EXPECT_TRUE(!f.commits, "empty favorites never equip an unfiltered look");
+    f.ctx.nav.favorite = true;
+    f.Frame();
+    f.Frame(); // Rebuild the visible rows after applying the key at end of frame.
+    EXPECT_TRUE(f.Saw("Favorites (1)") && f.Saw("* V1") && f.edits == 1 && !f.commits, "keyboard star for vanilla");
+    f.Frame("##cat_new");
+    EXPECT_TRUE(f.Saw("New (8)") && f.Saw("#48") && !f.Saw("#40") && mock_wardrobe_ui::g_s.fullWidthAutoHeightRows == 8,
+                "featured outfits independent of profession");
+    f.Frame("##dtcs_prev");
+    EXPECT_TRUE(f.equipped == 51, "previous from outside a category starts at its end");
+    f.Frame("Favorite [F]");
+    EXPECT_TRUE(f.edits == 2 && f.config.favorite_skins.count("crew_48") && f.commits == 1, "mouse star persists canonical ID without re-equip");
+    dtcs::Config loaded;
+    EXPECT_TRUE(dtcs::ParseConfigToml(f.persisted, loaded) && loaded.favorite_skins.size() == 3 &&
+                loaded.selected_skin == "crew_48", "save includes missing bookmark and equipped ID");
+    std::swap(f.catalog.skins.front(), f.catalog.skins.back());
+    f.config = loaded;
+    f.equipped = dtcs::ResolveSelectedOutfitIndex(loaded, f.catalog);
+    f.ctx.use_ru = true;
+    f.ctx.nav.next_cat = true;
+    f.Frame();
+    EXPECT_TRUE(f.Saw("Избранное (2)") && f.Saw("* #01  Рабочий 48") && f.Saw("* V1") &&
+                mock_wardrobe_ui::g_s.fullWidthAutoHeightRows == 2, "language and reordering do not break favorites");
+    f.ctx.nav.favorite = true;
+    f.Frame();
+    f.Frame();
+    EXPECT_TRUE(!f.Saw("Рабочий 48") && f.Saw("Избранное (1)") && f.equipped == 4, "removing active favorite does not change clothing");
+    f.ctx.nav.random = true;
+    f.Frame();
+    EXPECT_TRUE(f.equipped == 0 && f.commits == 2, "one remaining vanilla favorite");
+    f.Frame("Убрать отметку [F]");
+    f.Frame("##dtcs_prev");
+    EXPECT_TRUE(f.commits == 2 && f.Saw("Избранное (0)"), "empty after removal");
+    f.ctx.nav.next_cat = true;
+    f.Frame();
+    EXPECT_TRUE(mock_wardrobe_ui::g_s.fullWidthAutoHeightRows == 52, "keyboard wraps to All");
+    f.ctx.avatar_injected = false;
+    f.Frame();
+    EXPECT_TRUE(!f.Saw("##cat_new") && f.Saw("Все (4)") && mock_wardrobe_ui::g_s.fullWidthAutoHeightRows == 4, "vanilla-only fallback");
+    f.ctx.save_failed = true;
+    f.Frame("##dtcs_retry");
+    EXPECT_TRUE(f.edits == 5 && f.commits == 2 && f.balanced, "failed settings can be retried without co-op traffic");
+    f.config.selected_skin = "not_installed";
+    f.ctx.save_failed = false;
+    f.Frame("##dtcs_van");
+    f.Frame("##dtcs_van");
+    EXPECT_TRUE(f.config.selected_skin == "vanilla_0" && f.edits == 6 && f.commits == 2 && f.balanced,
+                "explicit default clears an unavailable ID exactly once without broadcasting");
+    std::puts("PASS: Test 12 (persistent favorites, reordered catalog, missing IDs, collection and save retry)");
+    return true;
+}
+
+bool Test13_PrivateFitting() {
+    using namespace dtcs::ui;
+    WardrobeFixture f;
+    f.Frame("#01  Crew 1");
+    const std::string before = f.persisted;
+    f.ctx.nav.try_on = true;
+    f.Frame();
+    f.Frame("##cat_new");
+    f.ctx.nav.next_skin = true;
+    f.Frame();
+    EXPECT_TRUE(IsTryingOn() && DisplayedOutfitIndex(f.equipped) == 44 && f.equipped == 4 && f.persisted == before,
+                "keyboard fitting changes only the rendered index");
+    f.Frame("#48  Crew 48");
+    const int preview = DisplayedOutfitIndex(f.equipped);
+    const dtcs::CoopGameSnapshot guest{true, true, false, 2, 51};
+    EXPECT_TRUE(preview == 51 && dtcs::ResolveOutfitForSlot(2, preview, 52, guest) == 51 &&
+                dtcs::ResolveOutfitForSlot(0, preview, 52, guest, 3) == 3 &&
+                dtcs::ComputeLocalGlobalOutfitValue(preview, 52, guest, 3) == 3,
+                "guest's local preview never replaces the host");
+    f.Frame("Favorite [F]");
+    dtcs::Config during;
+    EXPECT_TRUE(dtcs::ParseConfigToml(f.persisted, during) && during.selected_skin == "crew_1" &&
+                during.favorite_skins.count("crew_48") && f.commits == 1, "bookmarking a preview cannot persist its index");
+    f.Frame("Cancel [P]");
+    EXPECT_TRUE(!IsTryingOn() && DisplayedOutfitIndex(f.equipped) == 4 && f.commits == 1, "mouse cancel");
+    for (int close = 0; close < 3; ++close) {
+        f.Frame("Try on [P]");
+        f.Frame("##dtcs_next");
+        if (close == 0) f.Frame("##dtcs_close");
+        else if (close == 1) TogglePanel();
+        else SetPanelOpen(false);
+        EXPECT_TRUE(!IsPanelOpen() && !IsTryingOn() && DisplayedOutfitIndex(f.equipped) == 4 && f.commits == 1,
+                    "X/F8/Esc all discard the fitting");
+        SetPanelOpen(true);
+    }
+    f.Frame("Try on [P]");
+    f.Frame("##dtcs_next");
+    f.ctx.nav.apply = true;
+    f.Frame("##dtcs_rnd");
+    EXPECT_TRUE(!IsTryingOn() && f.commits == 2 && f.equipped == 44 && f.config.selected_skin == "crew_41",
+                "Enter commits exactly once even with a simultaneous click");
+    f.Frame("Try on [P]");
+    f.Frame("Wear [Enter]");
+    EXPECT_TRUE(!IsTryingOn() && f.commits == 2, "no-op fitting does not re-announce or save");
+    f.Frame("Try on [P]");
+    f.Frame("##dtcs_van");
+    EXPECT_TRUE(f.equipped == 44 && DisplayedOutfitIndex(f.equipped) == 0, "vanilla button respects private mode");
+    f.Frame("Wear [Enter]");
+    EXPECT_TRUE(f.equipped == 0 && f.commits == 3 && f.balanced, "mouse apply, balanced ImGui stacks");
+    f.ctx.nav.next_skin = true;
+    f.Frame("Try on [P]");
+    EXPECT_TRUE(IsTryingOn() && f.commits == 3, "clicking Try on takes priority over an arrow edge");
+    f.Frame("##dtcs_next");
+    f.ctx.nav.apply = true;
+    f.Frame("Cancel [P]");
+    EXPECT_TRUE(!IsTryingOn() && f.commits == 3, "cancel beats a simultaneous Enter");
+    f.ctx.nav.random = true;
+    f.Frame("Try on [P]");
+    f.Frame("##dtcs_next");
+    f.ctx.nav.apply = true;
+    f.Frame("##dtcs_close");
+    EXPECT_TRUE(!IsPanelOpen() && !IsTryingOn() && f.commits == 3 && f.balanced, "close beats pending preview confirmation");
+    std::puts("PASS: Test 13 (private fitting, guest slot isolation, all close paths, single commit)");
+    return true;
+}
+
+bool Test14_FilteredShuffle() {
+    WardrobeFixture f;
+    for (const auto& item : std::vector<std::pair<const char*, int>>{{"##cat_new", 8}, {"##cat_all", 52}, {"##cat_van", 4}}) {
+        f.Frame(item.first);
+        for (int cycle = 0; cycle < 8; ++cycle) {
+            std::set<int> seen;
+            for (int i = 0; i < item.second; ++i) {
+                const int prior = f.equipped;
+                if (i % 2) f.Frame("##dtcs_rnd");
+                else { f.ctx.nav.random = true; f.Frame(); }
+                EXPECT_TRUE(f.equipped != prior && seen.insert(f.equipped).second, "no repeats within complete cycles, including boundary protection");
+                if (item.second == 8) EXPECT_TRUE(f.equipped >= 44 && f.equipped <= 51, "new filter");
+                if (item.second == 4) EXPECT_TRUE(f.equipped >= 0 && f.equipped < 4, "vanilla filter");
+            }
+        }
+    }
+    f.config.favorite_skins = {"crew_48", "vanilla_3", "crew_1"};
+    f.Frame("##cat_fav");
+    f.Frame("##dtcs_rnd");
+    const int removed = f.equipped;
+    f.ctx.nav.favorite = true;
+    f.Frame();
+    for (int i = 0; i < 16; ++i) {
+        f.Frame("##dtcs_rnd");
+        EXPECT_TRUE(f.equipped != removed && f.config.favorite_skins.count(f.config.selected_skin), "deck invalidation after unstar");
+    }
+    EXPECT_TRUE(f.balanced, "no ImGui imbalance after repeated shuffle");
+    std::puts("PASS: Test 14 (filtered no-repeat shuffle, mixed controls, dynamic favorites)");
+    return true;
+}
+
+bool Test15_ShippedCatalog(const std::wstring& root) {
+    dtcs::SkinsCatalog cat;
+    std::string error;
+    EXPECT_TRUE(dtcs::LoadSkinsCatalogFromDir(root, cat, &error), error.c_str());
+    EXPECT_TRUE(cat.version == "1.3.0" && cat.skins.size() == 48, "exact shipped v1.3.0 catalog");
+    const char* expected[] = {"glass_installer", "cable_layer", "tire_service", "pump_operator",
+                              "drone_pilot", "field_camera", "river_guide", "weather_scout"};
+    dtcs::SkinsCatalog legacy = cat;
+    legacy.skins.resize(40);
+    for (int idx = 0; idx < 52; ++idx) {
+        const auto id = dtcs::OutfitIndexToSkinId(idx, cat);
+        dtcs::Config cfg;
+        cfg.selected_skin = id;
+        EXPECT_TRUE(dtcs::ResolveSelectedOutfitIndex(cfg, cat) == idx, "local ID round-trip");
+        const auto frame = dtcs::sync::EncodeClientSkinAnnounce(1, id);
+        dtcs::sync::SkinSyncPacket decoded;
+        EXPECT_TRUE(dtcs::sync::DecodeSkinSyncPacket(frame.data(), frame.size(), decoded) && decoded.entries.size() == 1 &&
+                    dtcs::sync::ResolveRemoteSkinIdToOutfitIndex(decoded.entries[0].skin_id, cat, 52) == idx, "wire ID round-trip");
+        EXPECT_TRUE(dtcs::sync::ResolveRemoteSkinIdToOutfitIndex(id, legacy, 44) == (idx < 44 ? idx : -1), "old clients keep old IDs and skip new ones");
+        const int arg = dtcs::MapOutfitToEmitGarmentsArg(idx, 51);
+        EXPECT_TRUE((arg <= 0 ? 0 : 1 + (arg - 1) % 51) == idx, "avatar mapping including last custom look");
+        if (idx < 4) continue;
+        const auto& skin = cat.skins[static_cast<size_t>(idx - 4)];
+        EXPECT_TRUE(skin.summer_garments.size() == 2 && skin.winter_garments.size() == 2 && skin.textures.size() == 5,
+                    "two seasonal gear pairs and five workwear textures");
+        EXPECT_TRUE(idx < 44 ? skin.collection.empty() : (skin.collection == "field_crew" && id == expected[idx - 44]), "new IDs appended and tagged");
+    }
+    const auto text = dtcs::InjectOutfitsIntoAvatarToml("[figure]\n[[figure.outfit]]\n[[figure.outfit]]\n[[figure.outfit]]\n[photo_camera]\n", cat);
+    size_t count = 0;
+    for (size_t p = 0; (p = text.find("[[figure.outfit]]", p)) != std::string::npos; ++p) ++count;
+    EXPECT_TRUE(count == 51 && text.find("gear_48_w.skin") < text.find("[photo_camera]"), "51 alternatives plus the default look");
+    WardrobeFixture f;
+    f.ctx.catalog = &cat;
+    f.Frame();
+    EXPECT_TRUE(f.Saw("Construction (12)") && f.Saw("Machinery (13)") && f.Saw("Services (12)") && f.Saw("Expedition (11)") &&
+                f.Saw("All (52)") && f.Saw("New (8)") && f.Saw("Vanilla (4)"), "shipped counts in English");
+    f.ctx.use_ru = true;
+    f.Frame("##cat_new");
+    EXPECT_TRUE(f.Saw("Новинки (8)") && f.Saw("Метеонаблюдатель") && f.balanced, "shipped collection in Russian");
+    std::puts("PASS: Test 15 (shipped 48 + 4 looks, seasonal references, append-only IDs, v1 co-op fallback)");
+    return true;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -1922,6 +2219,11 @@ int wmain(int argc, wchar_t** argv) {
     Test9_CoopSkinSyncCodecAndNetAob();
     Test10_WardrobeInput();
     Test11_SessionBoundaries();
+    Test12_FavoritesAndCollections();
+    Test13_PrivateFitting();
+    Test14_FilteredShuffle();
+    if (argc >= 4) Test15_ShippedCatalog(argv[3]);
+    else std::puts("SKIP: Test 15 (pass assets or extracted ZIP root as argv[3])");
 
     if (g_failures > 0) {
         std::fprintf(stderr, "\nTOTAL FAILURES: %d\n", g_failures);

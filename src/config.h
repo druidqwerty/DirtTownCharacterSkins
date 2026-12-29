@@ -1,16 +1,21 @@
 #pragma once
 #include "skins_catalog.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <set>
 #include <string>
 #include <string_view>
 
 namespace dtcs {
 
 constexpr int kVanillaOutfitCount = 4;
+constexpr size_t kMaxFavorites = 256;
 
 struct Config {
     std::string selected_skin = "vanilla_0";
+    std::set<std::string, std::less<>> favorite_skins;
+    bool open_on_start = false;         // Accessibility: show on the first HUD frame instead of requiring F8.
     std::string language = "auto";      // "auto" | "ru" | "en"
     std::string toggle_key = "F8";      // "F7" | "F8" | "F9" | "F10"
     bool show_startup_toast = true;
@@ -38,7 +43,7 @@ std::string NormalizeLanguage(std::string_view lang);
 std::string NormalizeToggleKey(std::string_view key);
 int ToggleKeyToVk(std::string_view key);
 
-// Maps `selected_skin` ("vanilla_0".."vanilla_3", skin id, or numeric index "0".."43") to outfit index.
+// Maps `selected_skin` ("vanilla_0".."vanilla_3", skin id, or legacy numeric index) to outfit index.
 int ResolveSelectedOutfitIndex(const Config& cfg, const SkinsCatalog& catalog);
 
 // Maps outfit index (0..3+N) back to canonical skin identifier ("vanilla_0".."vanilla_3" or skin.id).

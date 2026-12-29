@@ -24,6 +24,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Checkout the game-matched ImGui reference for tests only
+        uses: actions/checkout@v4
+        with:
+          repository: ocornut/imgui
+          ref: 9b4eb24cee2071e61dc1f9ef3e5228097cdde720 # v1.92.9-docking
+          path: build/third_party/imgui
+          persist-credentials: false
+
       - name: Setup MSVC x64 developer environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -37,8 +45,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DDTCS_IMGUI_DIR:PATH=$env:GITHUB_WORKSPACE/build/third_party/imgui"
           cmake --build build
+          .\build\test_wardrobe_imgui.exe .\assets .\build\third_party\imgui\misc\fonts\Roboto-Medium.ttf
 
       - name: Run Offline Unit Tests & PE Verification (KERNEL32-only + 20 dynamic dxgi trampolines)
         env:
@@ -47,7 +56,20 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          .\build\test_character_skins.exe .\build\dxgi.dll --skip-game-exe
+          .\build\test_character_skins.exe .\build\dxgi.dll --skip-game-exe .\assets
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate the shipped catalog, DIGS meshes and RGB textures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install --only-binary=:all: numpy==2.2.6 pillow==12.2.0
+          python tools/validate_skins.py --ci --expected-count 48
+          python tests/test_release_policy.py
 
       - name: Package Release ZIP & SHA256SUMS
         id: pkg
@@ -58,45 +80,9 @@ jobs:
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "ci-$($env:GITHUB_SHA.Substring(0, 8))" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $zipPath = "dist/$($env:PROJECT_NAME)-$tag-win64.zip"
-          $env:ZIP_PATH = $zipPath
-          $env:TAG = $tag
-          @'
-          import hashlib, os, pathlib, zipfile
-
-          zip_path = os.environ["ZIP_PATH"]
-          tag = os.environ["TAG"]
-          project = os.environ["PROJECT_NAME"]
-
-          with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-              zf.write("build/dxgi.dll", "dxgi.dll")
-              skins_dir = pathlib.Path("assets/character_skins")
-              zf.write(skins_dir / "skins.toml", "character_skins/skins.toml")
-              for ext, expected in (("skin", 120), ("png", 320)):
-                  files = sorted(skins_dir.glob("*." + ext))
-                  if len(files) != expected:
-                      raise ValueError(f"Expected {expected} .{ext} files, got {len(files)}")
-                  for p in files:
-                      zf.write(p, "character_skins/" + p.name)
-              zf.write("README.md", "README.md")
-              zf.write("LICENSE", "LICENSE")
-              zf.write("third_party/minhook/LICENSE.txt", "MinHook.LICENSE.txt")
-
-          lines = []
-          entries = [
-              ("build/dxgi.dll", "dxgi.dll"),
-          ]
-          skins_toml = "assets/character_skins/skins.toml"
-          if os.path.isfile(skins_toml):
-              entries.append((skins_toml, "character_skins/skins.toml"))
-          entries.append((zip_path, f"{project}-{tag}-win64.zip"))
-          for p, label in entries:
-              with open(p, "rb") as f:
-                  h = hashlib.sha256(f.read()).hexdigest().upper()
-              lines.append(f"{h}  {label}")
-          with open("dist/SHA256SUMS.txt", "w", encoding="utf-8", newline="\n") as f:
-              f.write("\n".join(lines) + "\n")
-          print("\n".join(lines))
-          '@ | python -
+          python tools/package_release.py $tag
+          Expand-Archive -LiteralPath $zipPath -DestinationPath build/package
+          .\build\test_character_skins.exe .\build\package\dxgi.dll --skip-game-exe .\build\package
           "zip_path=$zipPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
 
@@ -107,6 +93,7 @@ jobs:
           subject-path: |
             ${{ steps.pkg.outputs.zip_path }}
             build/${{ env.DLL_NAME }}
+            dist/SHA256SUMS.txt
 
       - name: Upload CI Artifacts
         uses: actions/upload-artifact@v4

@@ -11,6 +11,7 @@ struct SkinEntry {
     std::string name_en;
     std::string name_ru;
     std::string category;
+    std::string collection; // Optional curated set, independent of the work category and row order.
     std::string description_en;
     std::string description_ru;
     std::vector<std::pair<std::string, std::string>> summer_garments;

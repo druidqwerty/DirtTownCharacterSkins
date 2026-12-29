@@ -1,8 +1,21 @@
-# MODLOG — Dirt Town: Character Skins Pack (40 Outfits)
+# MODLOG — Dirt Town: Character Skins Pack
 
 - **Game:** Dirt Town (`AppID 5275590`, Steam beta branch `staging5`, build `0.2.0 d92831bb5c11` / `20263610013`, Steam buildid `27700264`, `dirttown.exe` `31951640` B)
 - **Author:** druidqwerty (`SteamID64 76561198068633311`)
 - **Repository:** `https://github.com/druidqwerty/DirtTownCharacterSkins`
+
+---
+
+## v1.3.0 — 2026-12-29 (Field crew & fitting room)
+
+- Kept the existing `staging5` DXGI + ImGui route; no new game hooks, changes to the `0x7D` protocol or game files. The equipped index stays separate from a render-only atomic preview. Host snapshots, guest announcements and reconnects use only the equipped ID. P starts/cancels, Enter commits, Esc/X/toggle discards. Immediate equip is still the default.
+- Eight new procedural sets (#41–48, `collection = "field_crew"`), two per profession group. `tools/field_crew.py` builds rigid instruments around shared skeletal anchors; `tools/preview_field_crew.py` re-reads the exported geometry. Removed 32 degenerate triangles on the river helmet before packaging. All 440 previous binary assets matched SHA-256 and the old 40 catalog entries kept their order. Validators check exact seasonal bindings, the new mesh winding/weights and texture inventory. Total: 144 DIGS v2 meshes, 384 RGB 1024×1024 PNGs, 74-joint rig verified against the installed build.
+- The `F` list uses stable IDs, ignores unavailable favorites without losing them, accepts multiline TOML and never equips a preview while bookmarking it. R draws without replacement per filter and avoids an immediate repeat across rounds. Explicit reset clears a missing ID. Failed saves offer a retry. Simultaneous input favors closing/cancel over selection. `open_on_start` is an optional first-HUD accessibility setting.
+- Matched the [Dear ImGui v1.92.9-docking reference](https://github.com/ocornut/imgui/tree/9b4eb24cee2071e61dc1f9ef3e5228097cdde720) to the game. `CheckboxSelectedBg` moved the three button color indices to 22/23/24; verified capture offsets 0xC8/0xCA, cursor 0x71 and `NoFocusOnAppearing` bit 12. The optional `DTCS_IMGUI_DIR` test links only the test program against this exact library. Mouse events in a headless context exercised both languages at five sizes from 720p to 4K, including a 42 px font. The two panel images are renders of that test's draw lists, not screenshots from the game.
+- MSVC x64 Release `/MT /W4 /WX`: CTest 2/2, 15 native groups on the local game executable and in CI mode, 10 reference ImGui interactions. Verified the extracted ZIP again, including dynamic DXGI exports and KERNEL32-only imports. `tools/package_release.py` enforces an exact 533-entry inventory, fixed ZIP metadata, checksums and readback. Two packages using the same DLL matched byte-for-byte. Offline installer 2.3.0 upgraded an isolated 1.2.2 installation (530 files) then restored 442 previous files and removed the 88 additions, preserving settings, logs, unrelated files and the mock profile.
+- Isolated, muted, background `staging5` runs reached the main menu both standalone and with Mod Economy 1.2.5, Fast Load 1.0.2 and Radio 0.4.0-preview.2. First two automation attempts stopped before the menu (early capture timeout and locked log); using the readiness marker and shared reads resolved both. Clean runs exited 0. Confirmed both seasonal loads (51 alternatives plus base), `weather_scout` and `drone_pilot` texture requests, the old 40-outfit catalog separately and 40/40 protected files unchanged on every run. No foreground keyboard/mouse control, in-world F8 or live two-PC test; private UI behavior was verified on the reference library, not on a live network.
+- Target: Steam build `27700264` (original executable SHA-256 `e657244cd510d797dbb0f9dce853051fdbb509ecb1f228be1060a4d8a7b14dcc`). Three [Workshop comments](https://steamcommunity.com/sharedfiles/filedetails/comments/3862873969) included two earlier reports of no cursor. All selection actions remain available by keyboard. No open GitHub issues at intake.
+- Distribution: GitHub Releases. Before the 1.3.0 publication, the previous guide (3862873969, 1.2.2) was unavailable publicly. Visibility alone is not proof of availability. No Workshop submission or replacement item. Localized staging copy is an offline draft only. The uploader must never auto-create a replacement.
 
 ---
 

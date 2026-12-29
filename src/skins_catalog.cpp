@@ -797,6 +797,11 @@ bool ParseSkinsCatalogToml(
                 });
                 current.category = std::move(s);
             }
+        } else if (key == "collection") {
+            std::string s;
+            if (ParseTomlStringValue(val, s) && IsValidSkinId(s)) {
+                current.collection = std::move(s);
+            }
         } else if (key == "description_en") {
             std::string s;
             if (ParseTomlStringValue(val, s)) {

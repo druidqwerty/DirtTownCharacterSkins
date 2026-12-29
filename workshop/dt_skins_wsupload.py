@@ -5,13 +5,16 @@ GUIDE-ONLY POLICY CHECK: strictly allows only root-level plain-text README.txt
 and LICENSE. Refuses all binaries, DLLs, scripts, archives, and subdirectories.
 """
 import ctypes as C
-import hashlib
+import json
 import os
 import sys
 import time
+import urllib.parse
+import urllib.request
 
 APP_ID = 5275590
-CREATE_ITEM_RESULT = 3403         # CreateItemResult_t::k_iCallback
+WORKSHOP_ID = 3862873969
+OWNER_ID = 76561198068633311
 SUBMIT_ITEM_UPDATE_RESULT = 3404  # SubmitItemUpdateResult_t::k_iCallback
 E_RESULT_OK = 1
 VISIBILITY = {"public": 0, "friendsOnly": 1, "private": 2, "unlisted": 3}
@@ -27,8 +30,24 @@ FORBIDDEN_EXTS = {
 ALLOWED_ROOT_DOCS = {"readme.txt", "license"}
 
 
-class CreateItemResult(C.Structure):
-    _fields_ = [("result", C.c_int32), ("item", C.c_uint64), ("legal", C.c_bool)]
+def can_update(row):
+    """A visible-to-owner item can still be moderated. Missing fields fail closed."""
+    required = {"publishedfileid": WORKSHOP_ID, "consumer_app_id": APP_ID,
+                "creator": OWNER_ID, "result": 1, "visibility": 0, "banned": 0}
+    return isinstance(row, dict) and all(str(row.get(k)) == str(v) for k, v in required.items())
+
+
+def require_public_guide(id_file):
+    with open(id_file, encoding="utf-8") as f:
+        if f.read().strip() != str(WORKSHOP_ID):
+            fail("Unexpected Workshop ID. This tool cannot create a new item.")
+    url = "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/"
+    body = urllib.parse.urlencode({"itemcount": 1, "publishedfileids[0]": WORKSHOP_ID}).encode()
+    with urllib.request.urlopen(url, body, timeout=20) as response:
+        items = json.load(response)["response"]["publishedfiledetails"]
+    if len(items) != 1 or not can_update(items[0]):
+        fail("Existing guide not public, moderated or unverified. No Workshop changes permitted.")
+    return WORKSHOP_ID
 
 
 class SubmitItemUpdateResult(C.Structure):
@@ -115,7 +134,6 @@ def init_steam():
         ("SteamAPI_SteamUGC_v018", ptr, []),
         ("SteamAPI_SteamUtils_v010", ptr, []),
         ("SteamAPI_ISteamUtils_GetAppID", C.c_uint32, [ptr]),
-        ("SteamAPI_ISteamUGC_CreateItem", u64, [ptr, C.c_uint32, C.c_int]),
         ("SteamAPI_ISteamUGC_StartItemUpdate", u64, [ptr, C.c_uint32, u64]),
         ("SteamAPI_ISteamUGC_SetItemUpdateLanguage", C.c_bool, [ptr, u64, C.c_char_p]),
         ("SteamAPI_ISteamUGC_SetItemTitle", C.c_bool, [ptr, u64, C.c_char_p]),
@@ -193,30 +211,9 @@ def main():
     en_page = read_page(en_path)
     ru_page = read_page(ru_path)
 
-    wid = None
-    if os.path.isfile(id_file):
-        txt = open(id_file, encoding="utf-8").read().strip()
-        if txt.isdigit():
-            wid = int(txt)
-
-    if desc_only and wid is None:
-        fail("--desc-only requires existing workshop_id.txt")
-
+    wid = require_public_guide(id_file)
     api, ugc, utils = init_steam()
     try:
-        if wid is None:
-            print("Creating new Steam Workshop item for Dirt Town (AppID 5275590)...", flush=True)
-            call = api.SteamAPI_ISteamUGC_CreateItem(ugc, APP_ID, 0)
-            if not call:
-                fail("CreateItem returned 0")
-            res = wait_call(api, utils, call, CreateItemResult, CREATE_ITEM_RESULT, "CreateItem")
-            if res.result != E_RESULT_OK:
-                fail(f"CreateItem failed with EResult={res.result}")
-            wid = int(res.item)
-            with open(id_file, "w", encoding="utf-8") as f:
-                f.write(str(wid) + "\n")
-            print(f"Created Workshop ID: {wid}", flush=True)
-
         def req_ok(ok, label):
             if not ok:
                 fail(f"{label} returned False")

@@ -36,7 +36,7 @@ extern "C" int32_t __fastcall dtcs_resolve_inlined_outfit(const void* game, int3
 namespace dtcs::hooks {
 namespace {
 
-constexpr char kModVersion[] = "1.2.2";
+constexpr char kModVersion[] = "1.3.0";
 constexpr uint64_t kMaxVirtualAssetBytes = 64ull * 1024ull * 1024ull;
 
 // Verified Peer & SteamLink offsets in dirttown.exe (staging5 0.2.0; shared with Mod Economy):
@@ -194,10 +194,14 @@ struct NavKeyState {
     bool left = false;
     bool right = false;
     bool keyR = false;
+    bool keyF = false;
+    bool keyP = false;
+    bool enter = false;
     bool esc = false;
 };
 
 bool g_startupToastShown = false;
+bool g_configSaveFailed = false;
 ui::ToggleState g_toggleKey;
 bool g_wasPanelOpenLastFrame = false;
 int  g_closeInputSuppressFrames = 0;
@@ -367,7 +371,7 @@ CoopGameSnapshot ReadCoopGameSnapshot(const void* game) {
 }
 
 int32_t ResolveInlinedOutfitForGame(const void* game, int32_t walkerIdx) {
-    const int activeIdx = g_activeOutfitIndex.load(std::memory_order_acquire);
+    const int activeIdx = ui::DisplayedOutfitIndex(g_activeOutfitIndex.load(std::memory_order_acquire));
     const int totalOutfits = g_avatarInjected.load(std::memory_order_acquire)
         ? g_totalOutfits.load(std::memory_order_acquire)
         : kVanillaOutfitCount;
@@ -426,6 +430,11 @@ void ClearCoopSyncState(const char* reason, void* markByeSession = nullptr) {
     }
 }
 
+// One boundary for all three outgoing paths, including reconnects during a fitting.
+std::string EquippedSkinIdForNetwork() {
+    return OutfitIndexToSkinId(g_activeOutfitIndex.load(std::memory_order_acquire), g_catalog);
+}
+
 size_t BroadcastHostSkinSnapshot() {
     if (!g_netSyncInstalled.load(std::memory_order_acquire) ||
         !g_targets.coop_targets_resolved || !g_targets.net_sync_targets_resolved) {
@@ -435,8 +444,7 @@ size_t BroadcastHostSkinSnapshot() {
     void* session = nullptr;
     std::unordered_set<int32_t> targetPeers;
     std::vector<sync::SkinSlotEntry> entries;
-    const int activeIdx = g_activeOutfitIndex.load(std::memory_order_acquire);
-    const std::string hostSkinId = OutfitIndexToSkinId(activeIdx, g_catalog);
+    const std::string hostSkinId = EquippedSkinIdForNetwork();
 
     {
         LockGuard lock;
@@ -713,6 +721,9 @@ void SyncNavKeyStates() {
     g_navKeys.left  = IsVkDown(VK_LEFT);
     g_navKeys.right = IsVkDown(VK_RIGHT);
     g_navKeys.keyR  = IsVkDown('R');
+    g_navKeys.keyF  = IsVkDown('F');
+    g_navKeys.keyP  = IsVkDown('P');
+    g_navKeys.enter = IsVkDown(VK_RETURN);
     g_navKeys.esc   = IsVkDown(VK_ESCAPE);
 }
 
@@ -798,7 +809,7 @@ bool __fastcall Hook_read_asset(const LibstdcxxString* path, LibstdcxxString* ou
 }
 
 void __fastcall Hook_emit_garments(uintptr_t a1, uintptr_t a2, uintptr_t a3, uintptr_t a4) {
-    const int activeIdx = g_activeOutfitIndex.load(std::memory_order_acquire);
+    const int activeIdx = ui::DisplayedOutfitIndex(g_activeOutfitIndex.load(std::memory_order_acquire));
     const int totalOutfits = g_avatarInjected.load(std::memory_order_acquire)
         ? g_totalOutfits.load(std::memory_order_acquire)
         : kVanillaOutfitCount;
@@ -1052,8 +1063,7 @@ void __fastcall Hook_HandleNetMessage(
                 if (needAnnounce) g_lastClientAnnounceAttemptMs = nowMs;
             }
             if (needAnnounce) {
-                const int activeIdx = g_activeOutfitIndex.load(std::memory_order_acquire);
-                const std::string mySkinId = OutfitIndexToSkinId(activeIdx, g_catalog);
+                const std::string mySkinId = EquippedSkinIdForNetwork();
                 (void)SendClientSkinAnnounce(sessionLocalPid, mySkinId);
             }
         }
@@ -1086,7 +1096,8 @@ void OnSelectOutfitFromUi(void* user, int newIndex, bool showToast) {
     }
 
     std::string saveErr;
-    if (!SaveConfigToDir(g_gameDir, cfgCopy, &saveErr)) {
+    g_configSaveFailed = !SaveConfigToDir(g_gameDir, cfgCopy, &saveErr);
+    if (g_configSaveFailed) {
         log::Warn("Failed to save character_skins_config.toml: %s", saveErr.c_str());
     }
 
@@ -1126,7 +1137,8 @@ void OnConfigChangedFromUi(void* /*user*/) {
     }
 
     std::string saveErr;
-    if (!SaveConfigToDir(g_gameDir, cfgCopy, &saveErr)) {
+    g_configSaveFailed = !SaveConfigToDir(g_gameDir, cfgCopy, &saveErr);
+    if (g_configSaveFailed) {
         log::Warn("Failed to save character_skins_config.toml: %s", saveErr.c_str());
     } else {
         log::Info("Config saved: skin=%s language=%s toggle_key=%s",
@@ -1145,7 +1157,7 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
 
     // Keep local outfit synchronized every HUD frame (recovers from world reset
     // while keeping g_local_outfit synced to Host's skin on co-op guest PCs).
-    const int activeIdx = g_activeOutfitIndex.load(std::memory_order_acquire);
+    const int activeIdx = ui::DisplayedOutfitIndex(g_activeOutfitIndex.load(std::memory_order_acquire));
     const int totalOutfits = g_avatarInjected.load(std::memory_order_acquire)
         ? g_totalOutfits.load(std::memory_order_acquire)
         : kVanillaOutfitCount;
@@ -1169,7 +1181,7 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
 
         // Belt-and-suspenders guest announce fallback (in case Welcome arrived before link/avatar settled).
         if (isGuest && coopSnap.local_player_id > 0) {
-            const std::string mySkinId = OutfitIndexToSkinId(activeIdx, g_catalog);
+            const std::string mySkinId = EquippedSkinIdForNetwork();
             const uint64_t nowMs = GetTickCount64();
             bool needAnnounce = false;
             {
@@ -1198,19 +1210,17 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
         }
     }
 
-    Config cfgSnap{};
-    {
-        LockGuard lock;
-        cfgSnap = g_config;
-    }
-    const bool useRu = ShouldUseRussian(cfgSnap);
+    // Configuration is initialized before the HUD hook is installed and is then
+    // owned by the HUD thread. Never copy the favorites set every frame.
+    const bool useRu = ShouldUseRussian(g_config);
 
     // One-time startup toast on first world HUD frame
     if (!g_startupToastShown) {
         g_startupToastShown = true;
-        if (cfgSnap.show_startup_toast && g_showToast) {
+        if (g_config.open_on_start) ui::SetPanelOpen(true);
+        if (g_config.show_startup_toast && g_showToast) {
             const int customCount = static_cast<int>(g_catalog.skins.size());
-            const std::string keyName = NormalizeToggleKey(cfgSnap.toggle_key);
+            const std::string keyName = NormalizeToggleKey(g_config.toggle_key);
             char toastBuf[256]{};
             if (useRu) {
                 _snprintf_s(toastBuf, sizeof(toastBuf), _TRUNCATE,
@@ -1230,7 +1240,7 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
     EnsureUser32Loaded();
     const bool focused = g_pGetAsyncKeyState && IsGameWindowFocused();
     const bool regainedFocus = focused && !g_toggleKey.previousVk;
-    const int vkToggle = ToggleKeyToVk(cfgSnap.toggle_key);
+    const int vkToggle = ToggleKeyToVk(g_config.toggle_key);
     if (g_toggleKey.Update(focused, vkToggle, focused && IsVkDown(vkToggle))) {
         ui::TogglePanel();
     }
@@ -1256,6 +1266,9 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
             const bool leftEdge  = pollEdge(VK_LEFT,   g_navKeys.left);
             const bool rightEdge = pollEdge(VK_RIGHT,  g_navKeys.right);
             const bool rEdge     = pollEdge('R',       g_navKeys.keyR);
+            const bool fEdge     = pollEdge('F',       g_navKeys.keyF);
+            const bool pEdge     = pollEdge('P',       g_navKeys.keyP);
+            const bool enterEdge = pollEdge(VK_RETURN, g_navKeys.enter);
             const bool escEdge   = pollEdge(VK_ESCAPE, g_navKeys.esc);
 
             if (escEdge) {
@@ -1270,6 +1283,9 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
                 nav.prev_cat  = leftEdge;
                 nav.next_cat  = rightEdge;
                 nav.random    = rEdge;
+                nav.favorite  = fEdge;
+                nav.try_on    = pEdge;
+                nav.apply     = enterEdge;
             }
         }
     } else {
@@ -1288,6 +1304,7 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
             : kVanillaOutfitCount;
         ctx.avatar_injected = g_avatarInjected.load(std::memory_order_acquire);
         ctx.use_ru = useRu;
+        ctx.save_failed = g_configSaveFailed;
         ctx.nav = nav;
         ctx.on_select_outfit = OnSelectOutfitFromUi;
         ctx.on_config_changed = OnConfigChangedFromUi;
@@ -1295,6 +1312,15 @@ void __fastcall Hook_hud_overlay(void* game, float dt) {
 
         ui::RenderWardrobeOverlay(ctx);
         panelOpen = ui::IsPanelOpen();
+    }
+
+    // Restore the equipped look on every close path, including F8, Esc and X, in
+    // this very HUD frame. Never substitute the guest's preview for the host.
+    if (panelOpen || g_wasPanelOpenLastFrame) {
+        const int look = ui::DisplayedOutfitIndex(g_activeOutfitIndex.load(std::memory_order_acquire));
+        if (look != activeIdx) {
+            WriteLocalOutfitAtomic(ComputeLocalGlobalOutfitValue(look, totalOutfits, coopSnap, syncedHost));
+        }
     }
 
     // Native Dirt Town cursor release & exact restoration via verified ImGuiIO flags:

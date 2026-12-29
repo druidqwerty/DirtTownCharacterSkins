@@ -1,60 +1,44 @@
-title=Dirt Town: Character Skins Pack (40 3D Crew Outfits + F8 Wardrobe) [Guide • GitHub]
+# Offline draft only. Do not submit while Workshop item 3862873969 is unavailable.
+title=Dirt Town: Character Skins Pack (48 Outfits + F8 Wardrobe) [Guide • GitHub]
 visibility=public
 description=[url=https://boosty.to/lrgpp][img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/21b189542f765dcfb72520812d522a53985c4cfe/docs/banner.png[/img][/url]
 description=Free and open source. The code is written by an AI; the direction, the testing and the time are mine. If the mod made your game better: [url=https://boosty.to/lrgpp]support on Boosty[/url].
 description=
-description=[h1]Dirt Town: Character Skins Pack — 40 Procedural 3D Crew Outfits (v1.2.2)[/h1]
+description=[h1]Dirt Town: Character Skins Pack • v1.3.0[/h1]
+description=Change your look out on the job, from road crew to a rescue worker with a breathing rig. Press [b]F8[/b] for 48 crew outfits with 3D equipment for summer and winter, plus the four original looks. All gear is cosmetic.
 description=
-description=[img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/bdc38961f5c4d8941f4655d26c9ce4ac27385129/docs/preview_grid.png[/img]
-description=[img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/bdc38961f5c4d8941f4655d26c9ce4ac27385129/docs/preview_grid_2.png[/img]
+description=[b]Requires staging5. This subscription contains the guide and license only.[/b] Get the mod from GitHub. Update both the DLL and clothing folder.
 description=
-description=Give your operator a real industrial look! [b]Character Skins Pack[/b] adds [b]40 distinct 3D outfits[/b] built for Dirt Town's heavy-machinery, quarry, construction, rescue, and expedition vibe — plus an in-game [b]F8 Wardrobe (EN / RU)[/b].
-description=
-description=[h2]What's new in v1.2.2 (staging5)[/h2]
-description=Updated all AOB signatures, RVAs, and structure offsets for Dirt Town [b]staging5[/b] (0.2.0 d92831bb5c11, Steam build 27700264). Keeps co-op + [code]0x7D[/code] skin sync and all 6 shared [code]VERSION.dll[/code] hooks active cleanly.
-description=
-description=[h2]REQUIRED: "Staging 5" Test Build (staging5)[/h2]
-description=[b]Requires the "staging5" test branch in Steam (0.2.0, build 27700264):[/b] right-click [b]Dirt Town[/b] -> [b]Properties...[/b] -> [b]Game Versions & Betas[/b] -> select [b]staging5[/b] (no access code required).
-description=
-description=[h2]All 40 Included 3D Outfits (4 Categories)[/h2]
+description=[h2]What's new[/h2]
 description=[list]
-description=[*][b]Construction (10):[/b] Site Foreman, Road Crew Hi-Vis, Site Engineer, Concrete Crew, Timber Carpenter, Asphalt Paver, Structural Ironworker, Master Mason, Industrial Painter, Pipefitter.
-description=[*][b]Heavy Machinery (11):[/b] Excavator Operator, Haul Trucker, Quarry Miner, Tower Crane Rigger, Diesel Mechanic, Drill Rig Roughneck, Dozer Operator, Heavy Haul Escort, Fuel Tanker Driver, Motor Grader Op, Heavy Lift Chief.
-description=[*][b]Specialist (10):[/b] Heavy Welder, Emergency Rescue, Blasting Specialist, High-Voltage Tech, Site Paramedic, Hazmat Responder, Hydraulic Specialist, Mine Rescue, Quarry Security, Site Geologist.
-description=[*][b]Expedition (9):[/b] Timber Logger, Land Surveyor, Arctic Convoy, Backcountry Scout, Swamp Recovery, Taiga Forester, Alpine Climber, Desert Convoy, Night Shift Ops.
-description=[/list]
-description=Every outfit features custom rigged 3D headgear, custom 3D summer & winter gear ([b]120 [code].skin[/code] meshes[/b]), and original [code]1024x1024[/code] workwear textures ([b]320 PNGs[/b]) — 100% deterministic Blender + Python scripts, zero vanilla files redistributed, zero AI-generated art. All 4 vanilla outfits remain untouched.
-description=
-description=[h2]In-Game Wardrobe (F8)[/h2]
-description=[list]
-description=[*]Press [b]F8[/b] in-game (configurable [code]F7..F10[/code]) to open the Wardrobe, filter by category, switch skins live, and toggle EN/RU language.
-description=[*]Navigate with the mouse cursor or keyboard ([code]Up[/code]/[code]Down[/code]/[code]PgUp[/code]/[code]PgDn[/code]/[code]Left[/code]/[code]Right[/code]/[code]R[/code]/[code]Esc[/code]).
-description=[*]Your choice is saved atomically in [code]character_skins_config.toml[/code] and survives updates.
-description=[*]Compatible with [b]Mod Economy[/b] ([code]VERSION.dll[/code]) and [b]Dirt Town Radio[/b] ([code]WINMM.dll[/code]).
+description=[*][b]Eight arrivals in the New tab:[/b] Glass Installer, Cable Layer, Tire Technician, Pump Operator, Drone Pilot, Field Photographer, River Guide and Weather Observer. You can still find each in its usual work category.
+description=[*][b]Private fitting.[/b] Press P first, then browse. Only you see the preview. Press Enter to wear the outfit, or press P again or close the Wardrobe to go back.
+description=[*][b]Favorites.[/b] Press F to bookmark your current look or remove it. You can even bookmark a preview without wearing it. Favorites survive restarts.
+description=[*][b]Shuffle without repeats.[/b] Press R in any filter, including Favorites. Each look comes up once per round.
 description=[/list]
 description=
-description=[h2]How to Install (Guide-Only Workshop Page)[/h2]
-description=Per Dirt Town Steam Workshop rules, [code].dll[/code] files and installers are NOT hosted on the Workshop. This page is a guide — all releases are downloaded directly from GitHub with SLSA Build Provenance:
+description=[img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/1cf5af40d7463debaed8d696a69835d369e594b1/docs/preview_grid_3.png[/img]
+description=[img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/1cf5af40d7463debaed8d696a69835d369e594b1/docs/preview_grid.png[/img]
+description=[img]https://raw.githubusercontent.com/druidqwerty/DirtTownCharacterSkins/1cf5af40d7463debaed8d696a69835d369e594b1/docs/preview_grid_2.png[/img]
+description=
+description=[h2]Install and play[/h2]
 description=[olist]
-description=[*][b]Option 1 (1-click, recommended):[/b] Download the plain-text [code]DirtTownModInstaller.bat[/code] from [code]github.com/druidqwerty/DirtTownModInstaller/releases/latest[/code] and run it. It installs/updates to [b]v1.2.2[/b], checks [code]staging5[/code], backs up saves, and verifies SHA-256.
-description=[*][b]Option 2 (Manual):[/b] Download [code]DirtTownCharacterSkins-v1.2.2-win64.zip[/code] from [code]github.com/druidqwerty/DirtTownCharacterSkins/releases/latest[/code] and unpack [b]dxgi.dll[/b] and the [b]character_skins/[/b] folder next to [code]dirttown.exe[/code].
+description=[*]In Steam: Dirt Town → Properties → Game Versions & Betas → [b]staging5[/b] (build 27700264). Close the game.
+description=[*]Get [url=https://github.com/druidqwerty/DirtTownModInstaller/releases/latest]Dirt Town Mod Installer[/url] and select Character Skins. Or download [url=https://github.com/druidqwerty/DirtTownCharacterSkins/releases/tag/v1.3.0]DirtTownCharacterSkins-v1.3.0-win64.zip[/url] and copy [b]dxgi.dll and character_skins/[/b] next to dirttown.exe. Keep your character_skins_config.toml. Never replace another loader.
+description=[*]Switch to third person (C/V), then open F8. In normal mode, clicking a row or using Up/Down equips it immediately. Left/Right changes filter; Esc closes. You can change the shortcut to F7–F10 and switch between EN and RU.
 description=[/olist]
 description=
-description=[h2]Safety, Co-op & Security[/h2]
-description=[list]
-description=[*]Check SHA-256 against the release SHA256SUMS.txt. Unsigned DLLs may trigger heuristic alerts. Hash lookup: [url=https://www.virustotal.com/gui/home/search]VirusTotal[/url].
-description=[*][b]Save-Guard:[/b] Safe to add to and remove from existing saves. Saves and data.pack stay untouched. Close the game and remove only this mod’s dxgi.dll and character_skins/. Never overwrite another loader.
-description=[*][b]Open Source & Transparent Proxy:[/b] [code]dxgi.dll[/code] imports strictly [code]KERNEL32.dll[/code] only and forwards all 20 standard [code]dxgi[/code] exports to [code]System32\dxgi.dll[/code] ([code]src/dxgi_proxy.cpp[/code]). Every release is publicly built on GitHub Actions with SLSA Build Provenance & [code]SHA256SUMS.txt[/code].
-description=[*][b]Source code & build scripts:[/b] [code]github.com/druidqwerty/DirtTownCharacterSkins[/code]
-description=[/list]
+description=[b]Co-op:[/b] host and guests should install v1.3.0 to see all outfits. If a look is missing on a friend's PC, they see a vanilla fallback there. Your favorites stay local.
+description=[b]Save-Guard:[/b] safe to add to and remove from existing saves. The mod leaves saves and data.pack untouched. To uninstall, close the game and remove only this mod's dxgi.dll and character_skins/.
+description=[b]Verification:[/b] compare SHA-256 with SHA256SUMS.txt and the GitHub build attestation. Unsigned DLLs can trigger heuristic alerts. [url=https://www.virustotal.com/gui/home/search]VirusTotal hash search[/url] • [url=https://github.com/druidqwerty/DirtTownCharacterSkins/blob/v1.3.0/src/dxgi_proxy.cpp]Proxy source[/url] • [url=https://github.com/druidqwerty/DirtTownCharacterSkins]Full guide on GitHub[/url]
 description=
-description=[h2]My Mods for Dirt Town[/h2]
+description=[h2]My mods for Dirt Town[/h2]
 description=[list]
-description=[*][b]Dirt Town Mod Installer[/b] (plain-text [code].bat[/code] manager on GitHub): [code]github.com/druidqwerty/DirtTownModInstaller/releases/latest[/code]
-description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862247526]Dirt Town: Mod Economy[/url] — Paid Forward Station shop for modded machinery, Sell, Test Drive & Co-op sync
-description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862616563]Dirt Town Radio[/url] — Synchronized in-cab Yandex Music radio for solo & co-op
-description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3864281015]Dirt Town: Fast Load[/url] — faster preview loading
-description=[*][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3862313240]Mercedes-Benz G 350 d | Station Wagon 4.5 Pack[/url] — 8 detailed W464 G 350 d vehicles
+description=[*][url=https://github.com/druidqwerty/DirtTownModInstaller/releases/latest]Dirt Town Mod Installer[/url] — install and repair mods
+description=[*][url=https://github.com/druidqwerty/DirtTownModEconomy]Mod Economy[/url] — buy, sell and test-drive machinery
+description=[*][url=https://github.com/druidqwerty/DirtTownRadio]Dirt Town Radio[/url] — in-cab Yandex Music
+description=[*][url=https://github.com/druidqwerty/DirtTownFastLoad]Fast Load[/url] — cache Workshop previews
+description=[*][url=https://github.com/druidqwerty/DirtTownG350d]Mercedes-Benz G 350 d | Station Wagon 4.5[/url] — seven vehicles and a trailer
 description=[/list]
 description=
 description=© 2026 druidqwerty. MIT License.

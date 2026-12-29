@@ -85,5 +85,29 @@ endif()
 enable_testing()
 add_test(
     NAME test_character_skins
-    COMMAND test_character_skins $<TARGET_FILE:dxgi>
+    COMMAND test_character_skins $<TARGET_FILE:dxgi> "" "${CMAKE_CURRENT_SOURCE_DIR}/assets"
 )
+
+# Optional test dependency only. Never linked into or shipped with the proxy.
+set(DTCS_IMGUI_DIR "" CACHE PATH "Path to Dear ImGui v1.92.9-docking for the headless interaction test")
+if(DTCS_IMGUI_DIR)
+    get_filename_component(DTCS_IMGUI_DIR "${DTCS_IMGUI_DIR}" ABSOLUTE)
+    add_library(wardrobe_imgui_reference STATIC
+        ${DTCS_IMGUI_DIR}/imgui.cpp
+        ${DTCS_IMGUI_DIR}/imgui_draw.cpp
+        ${DTCS_IMGUI_DIR}/imgui_tables.cpp
+        ${DTCS_IMGUI_DIR}/imgui_widgets.cpp
+    )
+    target_include_directories(wardrobe_imgui_reference SYSTEM PUBLIC "${DTCS_IMGUI_DIR}")
+    add_executable(test_wardrobe_imgui
+        tests/test_wardrobe_imgui.cpp src/wardrobe_ui.cpp src/config.cpp src/skins_catalog.cpp
+    )
+    target_link_libraries(test_wardrobe_imgui PRIVATE wardrobe_imgui_reference)
+    target_include_directories(test_wardrobe_imgui PRIVATE src)
+    target_compile_definitions(test_wardrobe_imgui PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+    if(MSVC)
+        target_compile_options(test_wardrobe_imgui PRIVATE /W4 /WX /utf-8 /Brepro)
+    endif()
+    add_test(NAME test_wardrobe_imgui COMMAND test_wardrobe_imgui
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets" "${DTCS_IMGUI_DIR}/misc/fonts/Roboto-Medium.ttf")
+endif()

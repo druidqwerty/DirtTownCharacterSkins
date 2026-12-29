@@ -1,6 +1,8 @@
 #include "wardrobe_ui.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -16,9 +18,10 @@ namespace {
 constexpr int kColWindowBg        = 2;
 constexpr int kColChildBg         = 3;
 constexpr int kColBorder          = 5;
-constexpr int kColButton          = 21;
-constexpr int kColButtonHovered   = 22;
-constexpr int kColButtonActive    = 23;
+// 1.92.9 adds CheckboxSelectedBg before the slider/button colors.
+constexpr int kColButton          = 22;
+constexpr int kColButtonHovered   = 23;
+constexpr int kColButtonActive    = 24;
 
 constexpr int kCondAlways         = 1;
 constexpr int kCondFirstUseEver   = 4;
@@ -86,7 +89,6 @@ constexpr uint32_t PackCol(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) {
            (static_cast<uint32_t>(a) << 24);
 }
 
-const PodVec4 kColWhite  { 0.95f, 0.96f, 0.98f, 1.0f };
 const PodVec4 kColMuted  { 0.68f, 0.72f, 0.78f, 1.0f };
 const PodVec4 kColCyan   { 0.42f, 0.88f, 1.00f, 1.0f };
 const PodVec4 kColGold   { 1.00f, 0.82f, 0.30f, 1.0f };
@@ -100,6 +102,8 @@ enum class CategoryBucket {
     Services,
     Expedition,
     Vanilla,
+    NewArrivals,
+    Favorites,
     Extra
 };
 
@@ -107,7 +111,9 @@ struct UiState {
     bool open = false;
     CategoryBucket catBucket = CategoryBucket::All;
     std::string extraCategory;
-    uint32_t rngState = 0x9E3779B9u;
+    uint32_t rngState = 0;
+    std::vector<int> shuffleRows;
+    std::vector<int> remaining;
 
     // Dynamic viewport / DPI / language tracking so user manual drag/resize is preserved
     bool hasInitialLayout = false;
@@ -118,9 +124,13 @@ struct UiState {
 };
 
 UiState g_ui{};
+// Only this value crosses from the UI to the avatar draw path. The network and
+// persistence layers must never observe intermediate looks via the equipped index.
+std::atomic<int> g_previewIndex{-1};
 
 uint32_t NextRand() {
     uint32_t x = g_ui.rngState;
+    if (!x) x = static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count());
     x ^= x << 13;
     x ^= x >> 17;
     x ^= x << 5;
@@ -211,10 +221,66 @@ const char* VanillaOutfitName(int idx, bool useRu) {
 }
 
 struct OutfitRow {
-    int index = 0;
-    bool isVanilla = false;
-    const SkinEntry* skin = nullptr;
+    int index;
+    const SkinEntry* skin;
+    CategoryBucket category;
+    bool favorite;
 };
+
+struct CatTab {
+    CategoryBucket bucket;
+    std::string label;
+    std::string extra;
+};
+
+bool Matches(const OutfitRow& row, CategoryBucket bucket, const std::string& extra) {
+    switch (bucket) {
+        case CategoryBucket::All: return true;
+        case CategoryBucket::Favorites: return row.favorite;
+        case CategoryBucket::NewArrivals: return row.skin && row.skin->collection == "field_crew";
+        case CategoryBucket::Extra: return row.skin && row.category == bucket && row.skin->category == extra;
+        default: return row.category == bucket;
+    }
+}
+
+// A complete run of N presses covers all N entries once, including the starting
+// look, but never repeats the last draw at a cycle boundary. No network RNG.
+int DrawFromBag(const std::vector<OutfitRow>& rows, int current) {
+    if (rows.empty() || (rows.size() == 1 && rows.front().index == current)) return current;
+    auto& pool = g_ui.shuffleRows;
+    auto& left = g_ui.remaining;
+    if (pool.size() != rows.size() || !std::equal(pool.begin(), pool.end(), rows.begin(),
+            [](int idx, const OutfitRow& row) { return idx == row.index; })) {
+        pool.clear();
+        for (const auto& row : rows) pool.push_back(row.index);
+        left.clear();
+    }
+    if (left.empty()) left = pool;
+    size_t count = left.size();
+    const auto currentIt = std::find(left.begin(), left.end(), current);
+    if (currentIt != left.end()) {
+        std::iter_swap(currentIt, left.end() - 1);
+        --count;
+    }
+    if (!count) {
+        // The current look changed outside the sequence. Start a new cycle,
+        // keeping it out of the first draw (singleton was handled above).
+        left = pool;
+        std::iter_swap(std::find(left.begin(), left.end(), current), left.end() - 1);
+        count = left.size() - 1;
+    }
+    const size_t pick = NextRand() % count;
+    const int result = left[pick];
+    left[pick] = left.back();
+    left.pop_back();
+    return result;
+}
+
+std::string LookTag(int idx) {
+    if (idx < kVanillaOutfitCount) return "V" + std::to_string(idx + 1);
+    const int number = idx - kVanillaOutfitCount + 1;
+    return (number < 10 ? "#0" : "#") + std::to_string(number);
+}
 
 } // namespace
 
@@ -249,14 +315,14 @@ WardrobeLayoutMetrics ComputeWardrobeLayout(const WardrobeLayoutInput& in) {
     const float innerW = (std::max)(220.0f, m.panel_w - m.win_pad_x * 2.0f);
     m.settings_wrap = in.has_config && (in.settings_row_w > innerW);
 
-    const int bottomBtnRows = 1 + (in.has_config ? (m.settings_wrap ? 2 : 1) : 0);
+    const int bottomBtnRows = 2 + (in.has_config ? (m.settings_wrap ? 2 : 1) : 0);
     m.bottom_reserve_h = std::round(
         static_cast<float>(bottomBtnRows) * m.row_h + 2.0f * m.text_row_h + m.item_sp_y * 0.75f
     );
 
     const float topRowsH =
-        m.row_h * (in.has_extra_cats ? 4.0f : 3.0f) +
-        m.text_row_h * (in.has_warning ? 2.0f : 1.0f);
+        m.row_h * (3.0f + static_cast<float>(in.extra_category_rows)) +
+        m.text_row_h * (1.0f + (in.has_warning ? 1.0f : 0.0f) + (in.fitting ? 1.0f : 0.0f));
     const float targetListH = 12.0f * m.row_h + m.win_pad_y * 2.0f;
     const float bottomMargin = ClampFloat(std::round(m.font_h * 0.90f), 16.0f, 36.0f);
     const float maxPanelH = (std::max)(240.0f, dispH - m.top_y - bottomMargin);
@@ -269,11 +335,21 @@ WardrobeLayoutMetrics ComputeWardrobeLayout(const WardrobeLayoutInput& in) {
     return m;
 }
 
+int DisplayedOutfitIndex(int equippedIndex) {
+    const int preview = g_previewIndex.load(std::memory_order_acquire);
+    return preview < 0 ? equippedIndex : preview;
+}
+
+bool IsTryingOn() {
+    return g_previewIndex.load(std::memory_order_acquire) >= 0;
+}
+
 void TogglePanel() {
-    g_ui.open = !g_ui.open;
+    SetPanelOpen(!g_ui.open);
 }
 
 void SetPanelOpen(bool open) {
+    if (!open) g_previewIndex.store(-1, std::memory_order_release);
     g_ui.open = open;
 }
 
@@ -282,6 +358,7 @@ bool IsPanelOpen() {
 }
 
 void ResetUiState() {
+    SetPanelOpen(false);
     g_ui = UiState{};
 }
 
@@ -327,27 +404,58 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
     }
 
     const bool ru = ctx.use_ru;
-    const int customCount = ctx.catalog ? static_cast<int>(ctx.catalog->skins.size()) : 0;
-    const int totalOutfits = (std::max)(kVanillaOutfitCount, ctx.total_outfits);
-
-    int cntCon = 0;
-    int cntMch = 0;
-    int cntSrv = 0;
-    int cntExp = 0;
-    const int cntVan = kVanillaOutfitCount;
-    int cntAll = cntVan;
-    if (ctx.catalog && ctx.avatar_injected) {
-        for (const SkinEntry& s : ctx.catalog->skins) {
-            ++cntAll;
-            switch (ClassifyCategory(s.category)) {
-                case CategoryBucket::Construction: ++cntCon; break;
-                case CategoryBucket::Machinery:    ++cntMch; break;
-                case CategoryBucket::Services:     ++cntSrv; break;
-                case CategoryBucket::Expedition:   ++cntExp; break;
-                default: break;
-            }
+    const SkinsCatalog emptyCatalog{};
+    const SkinsCatalog& catalog = ctx.catalog ? *ctx.catalog : emptyCatalog;
+    const int available = (std::max)(kVanillaOutfitCount, ctx.total_outfits) - kVanillaOutfitCount;
+    const int customCount = ctx.avatar_injected ? (std::min)(available, static_cast<int>(catalog.skins.size())) : 0;
+    const int totalOutfits = kVanillaOutfitCount + customCount;
+    const int equipped = (ctx.active_outfit_index >= 0 && ctx.active_outfit_index < totalOutfits)
+        ? ctx.active_outfit_index : 0;
+    if (DisplayedOutfitIndex(equipped) >= totalOutfits) g_previewIndex.store(-1, std::memory_order_release);
+    const int displayActiveIdx = DisplayedOutfitIndex(equipped);
+    // Resolve at most one outfit action after all buttons have been drawn. A
+    // simultaneous key edge must not equip something before a fitting starts.
+    int clickedLook = -1;
+    bool tryOn = ctx.nav.try_on;
+    bool apply = ctx.nav.apply;
+    bool favorite = ctx.nav.favorite;
+    enum class Step { None, Previous, Next, Shuffle };
+    Step step = Step::None;
+    if (ctx.nav.prev_skin) step = Step::Previous;
+    else if (ctx.nav.next_skin) step = Step::Next;
+    else if (ctx.nav.random) step = Step::Shuffle;
+    auto select = [&](int idx, bool shuffle = false) {
+        if (idx == displayActiveIdx || idx < 0 || idx >= totalOutfits) return;
+        if (!shuffle) g_ui.remaining.clear();
+        if (IsTryingOn()) {
+            g_previewIndex.store(idx, std::memory_order_release);
+        } else if (ctx.on_select_outfit) {
+            ctx.on_select_outfit(ctx.user, idx, true);
         }
-    }
+    };
+    auto toggleFitting = [&]() {
+        g_previewIndex.store(IsTryingOn() ? -1 : equipped, std::memory_order_release);
+        g_ui.remaining.clear();
+    };
+    auto wear = [&]() {
+        if (!IsTryingOn() || !ctx.on_select_outfit) return;
+        if (displayActiveIdx != equipped) ctx.on_select_outfit(ctx.user, displayActiveIdx, true);
+        g_previewIndex.store(-1, std::memory_order_release);
+    };
+    auto isFavorite = [&](int idx) {
+        return ctx.config && ctx.config->favorite_skins.count(OutfitIndexToSkinId(idx, catalog)) != 0;
+    };
+    auto toggleFavorite = [&]() {
+        if (!ctx.config) return;
+        const auto id = OutfitIndexToSkinId(displayActiveIdx, catalog);
+        auto& fav = ctx.config->favorite_skins;
+        if (!IsValidSkinId(id)) return;
+        if (!fav.erase(id)) {
+            if (fav.size() >= kMaxFavorites) return;
+            fav.insert(id);
+        }
+        if (ctx.on_config_changed) ctx.on_config_changed(ctx.user);
+    };
 
     const float fontH = MeasureFontHeight(ui);
     WardrobeLayoutInput probeIn{};
@@ -355,143 +463,98 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
     probeIn.font_h = fontH;
     const WardrobeLayoutMetrics probeM = ComputeWardrobeLayout(probeIn);
 
-    // Collect ordered category list (6 standard buckets + any extra custom categories)
-    // so Left/Right keyboard navigation matches the visible filter chips 1:1.
-    struct CatTab {
-        CategoryBucket bucket;
-        std::string extra;
-    };
-    std::vector<CatTab> catTabs;
-    catTabs.reserve(8);
-    catTabs.push_back(CatTab{ CategoryBucket::All, {} });
-    catTabs.push_back(CatTab{ CategoryBucket::Construction, {} });
-    catTabs.push_back(CatTab{ CategoryBucket::Machinery, {} });
-    catTabs.push_back(CatTab{ CategoryBucket::Services, {} });
-    catTabs.push_back(CatTab{ CategoryBucket::Expedition, {} });
-    catTabs.push_back(CatTab{ CategoryBucket::Vanilla, {} });
+    // One inventory feeds counts, filters, click targets and keyboard traversal.
+    std::vector<OutfitRow> all;
+    all.reserve(static_cast<size_t>(totalOutfits));
     std::vector<std::string> extraCats;
-    if (ctx.catalog) {
-        for (const SkinEntry& s : ctx.catalog->skins) {
-            if (ClassifyCategory(s.category) == CategoryBucket::Extra && !s.category.empty()) {
-                if (std::find(extraCats.begin(), extraCats.end(), s.category) == extraCats.end()) {
-                    extraCats.push_back(s.category);
-                    catTabs.push_back(CatTab{ CategoryBucket::Extra, s.category });
-                }
-            }
+    for (int i = 0; i < totalOutfits; ++i) {
+        const SkinEntry* skin = i < kVanillaOutfitCount ? nullptr : &catalog.skins[static_cast<size_t>(i - kVanillaOutfitCount)];
+        const auto bucket = skin ? ClassifyCategory(skin->category) : CategoryBucket::Vanilla;
+        all.push_back({i, skin, bucket, isFavorite(i)});
+        if (skin && bucket == CategoryBucket::Extra && !skin->category.empty() &&
+            std::find(extraCats.begin(), extraCats.end(), skin->category) == extraCats.end()) {
+            extraCats.push_back(skin->category);
         }
     }
+    std::vector<CatTab> tabs;
+    tabs.reserve(8 + extraCats.size());
+    auto addTab = [&](CategoryBucket bucket, const char* name, const char* id, const std::string& extra = {}) {
+        const auto count = std::count_if(all.begin(), all.end(), [&](const OutfitRow& row) {
+            return Matches(row, bucket, extra);
+        });
+        if (!count && bucket == CategoryBucket::NewArrivals) return;
+        tabs.push_back({bucket, std::string(name) + " (" + std::to_string(count) + ")##cat_" + id, extra});
+    };
+    addTab(CategoryBucket::All, ru ? "Все" : "All", "all");
+    addTab(CategoryBucket::Construction, ru ? "Стройка" : "Construction", "con");
+    addTab(CategoryBucket::Machinery, ru ? "Техника" : "Machinery", "mch");
+    addTab(CategoryBucket::Services, ru ? "Спецслужбы" : "Services", "srv");
+    addTab(CategoryBucket::Expedition, ru ? "Экспедиция" : "Expedition", "exp");
+    addTab(CategoryBucket::Vanilla, ru ? "Ваниль" : "Vanilla", "van");
+    addTab(CategoryBucket::NewArrivals, ru ? "Новинки" : "New", "new");
+    if (ctx.config) addTab(CategoryBucket::Favorites, ru ? "Избранное" : "Favorites", "fav");
+    for (const auto& extra : extraCats) addTab(CategoryBucket::Extra, extra.c_str(), ("ex_" + extra).c_str(), extra);
 
-    // Apply Left/Right keyboard category switch before building the filtered list
-    if ((ctx.nav.prev_cat || ctx.nav.next_cat) && !catTabs.empty()) {
-        size_t curTab = 0;
-        for (size_t i = 0; i < catTabs.size(); ++i) {
-            if (catTabs[i].bucket == g_ui.catBucket &&
-                (catTabs[i].bucket != CategoryBucket::Extra || catTabs[i].extra == g_ui.extraCategory)) {
-                curTab = i;
-                break;
-            }
-        }
-        if (ctx.nav.prev_cat) {
-            curTab = (curTab + catTabs.size() - 1) % catTabs.size();
-        } else if (ctx.nav.next_cat) {
-            curTab = (curTab + 1) % catTabs.size();
-        }
-        g_ui.catBucket = catTabs[curTab].bucket;
-        g_ui.extraCategory = catTabs[curTab].extra;
-    }
+    auto activeTab = [](const CatTab& tab) {
+        return g_ui.catBucket == tab.bucket && g_ui.extraCategory == tab.extra;
+    };
+    auto setTab = [&](const CatTab& tab) {
+        if (!activeTab(tab)) g_ui.remaining.clear();
+        g_ui.catBucket = tab.bucket;
+        g_ui.extraCategory = tab.extra;
+    };
+    const auto currentTab = std::find_if(tabs.begin(), tabs.end(), activeTab);
+    size_t tabIndex = currentTab == tabs.end() ? 0 : static_cast<size_t>(currentTab - tabs.begin());
+    if (ctx.nav.prev_cat) tabIndex = (tabIndex + tabs.size() - 1) % tabs.size();
+    else if (ctx.nav.next_cat) tabIndex = (tabIndex + 1) % tabs.size();
+    setTab(tabs[tabIndex]);
 
     auto buildRows = [&]() {
         std::vector<OutfitRow> rows;
-        rows.reserve(static_cast<size_t>(totalOutfits));
-        if (g_ui.catBucket == CategoryBucket::All || g_ui.catBucket == CategoryBucket::Vanilla) {
-            for (int v = 0; v < kVanillaOutfitCount; ++v) {
-                rows.push_back(OutfitRow{ v, true, nullptr });
-            }
-        }
-        if (ctx.catalog && ctx.avatar_injected && g_ui.catBucket != CategoryBucket::Vanilla) {
-            for (size_t i = 0; i < ctx.catalog->skins.size(); ++i) {
-                const SkinEntry& s = ctx.catalog->skins[i];
-                const CategoryBucket b = ClassifyCategory(s.category);
-                bool match = (g_ui.catBucket == CategoryBucket::All);
-                if (!match && g_ui.catBucket == CategoryBucket::Extra) {
-                    match = (b == CategoryBucket::Extra && s.category == g_ui.extraCategory);
-                } else if (!match) {
-                    match = (b == g_ui.catBucket);
-                }
-                if (match) {
-                    rows.push_back(OutfitRow{ kVanillaOutfitCount + static_cast<int>(i), false, &s });
-                }
-            }
+        rows.reserve(all.size());
+        for (const auto& row : all) {
+            if (Matches(row, g_ui.catBucket, g_ui.extraCategory)) rows.push_back(row);
         }
         return rows;
     };
-
-    int displayActiveIdx = ctx.active_outfit_index;
-    std::vector<OutfitRow> rows = buildRows();
-
-    // Buttons and keyboard must use the same filtered rows, including empty/singleton lists.
-    auto stepOutfit = [&](int direction) {
-        if (!ctx.on_select_outfit || rows.empty()) return;
+    auto rows = buildRows();
+    auto stepOutfit = [&](Step direction) {
+        if (rows.empty()) return;
+        if (direction == Step::Shuffle) {
+            select(DrawFromBag(rows, displayActiveIdx), true);
+            return;
+        }
         const auto it = std::find_if(rows.begin(), rows.end(), [&](const OutfitRow& row) {
             return row.index == displayActiveIdx;
         });
         const size_t n = rows.size();
-        size_t pos = static_cast<size_t>(it - rows.begin());
-        if (direction == 0) {
-            const size_t choices = n - (it != rows.end() ? 1u : 0u);
-            if (!choices) return;
-            const size_t pick = NextRand() % choices;
-            pos = pick < pos ? pick : pick + 1;
-        } else if (direction < 0) {
-            pos = pos == 0 ? n - 1 : pos - 1;
-        } else {
-            pos = pos == n ? 0 : (pos + 1) % n;
-        }
-        if (displayActiveIdx != rows[pos].index) {
-            displayActiveIdx = rows[pos].index;
-            ctx.on_select_outfit(ctx.user, displayActiveIdx, true);
-        }
+        const size_t pos = static_cast<size_t>(it - rows.begin());
+        if (direction == Step::Previous) select(rows[pos == 0 ? n - 1 : pos - 1].index);
+        else select(rows[pos == n ? 0 : (pos + 1) % n].index);
     };
-    if (ctx.nav.prev_skin) stepOutfit(-1);
-    else if (ctx.nav.next_skin) stepOutfit(1);
-    else if (ctx.nav.random) stepOutfit(0);
 
-    // Build header & category labels upfront so panel width matches real rendered metrics
-    char titleBuf[160]{};
-    if (ru) {
-        _snprintf_s(titleBuf, sizeof(titleBuf), _TRUNCATE, "Гардероб (%d скинов)", customCount);
-    } else {
-        _snprintf_s(titleBuf, sizeof(titleBuf), _TRUNCATE, "Wardrobe (%d Skins)", customCount);
-    }
-
-    char catAllBuf[64]{}, catConBuf[64]{}, catMchBuf[64]{};
-    char catSrvBuf[64]{}, catExpBuf[64]{}, catVanBuf[64]{};
-    if (ru) {
-        _snprintf_s(catAllBuf, sizeof(catAllBuf), _TRUNCATE, "Все (%d)##cat_all", cntAll);
-        _snprintf_s(catConBuf, sizeof(catConBuf), _TRUNCATE, "Стройка (%d)##cat_con", cntCon);
-        _snprintf_s(catMchBuf, sizeof(catMchBuf), _TRUNCATE, "Техника (%d)##cat_mch", cntMch);
-        _snprintf_s(catSrvBuf, sizeof(catSrvBuf), _TRUNCATE, "Спецслужбы (%d)##cat_srv", cntSrv);
-        _snprintf_s(catExpBuf, sizeof(catExpBuf), _TRUNCATE, "Экспедиция (%d)##cat_exp", cntExp);
-        _snprintf_s(catVanBuf, sizeof(catVanBuf), _TRUNCATE, "Ваниль (%d)##cat_van", cntVan);
-    } else {
-        _snprintf_s(catAllBuf, sizeof(catAllBuf), _TRUNCATE, "All (%d)##cat_all", cntAll);
-        _snprintf_s(catConBuf, sizeof(catConBuf), _TRUNCATE, "Construction (%d)##cat_con", cntCon);
-        _snprintf_s(catMchBuf, sizeof(catMchBuf), _TRUNCATE, "Machinery (%d)##cat_mch", cntMch);
-        _snprintf_s(catSrvBuf, sizeof(catSrvBuf), _TRUNCATE, "Services (%d)##cat_srv", cntSrv);
-        _snprintf_s(catExpBuf, sizeof(catExpBuf), _TRUNCATE, "Expedition (%d)##cat_exp", cntExp);
-        _snprintf_s(catVanBuf, sizeof(catVanBuf), _TRUNCATE, "Vanilla (%d)##cat_van", cntVan);
-    }
-
+    char titleBuf[100]{};
+    _snprintf_s(titleBuf, sizeof(titleBuf), _TRUNCATE, ru ? "Гардероб  /  %d" : "Wardrobe  /  %d", totalOutfits);
     const float headerRowW = MeasureText(ui, titleBuf, fontH).x + probeM.sp_wide + MeasureBtnW(ui, " X ", probeM);
-    const float catRow1W = MeasureBtnW(ui, catAllBuf, probeM) + probeM.sp_small +
-                           MeasureBtnW(ui, catConBuf, probeM) + probeM.sp_small +
-                           MeasureBtnW(ui, catMchBuf, probeM);
-    const float catRow2W = MeasureBtnW(ui, catSrvBuf, probeM) + probeM.sp_small +
-                           MeasureBtnW(ui, catExpBuf, probeM) + probeM.sp_small +
-                           MeasureBtnW(ui, catVanBuf, probeM);
+    float catRowsW = 0.0f;
+    float rowW = 0.0f;
+    for (size_t i = 0; i < tabs.size(); ++i) {
+        if (i == 4 || tabs[i].bucket == CategoryBucket::Extra) rowW = 0.0f;
+        rowW += MeasureBtnW(ui, tabs[i].label.c_str(), probeM) + probeM.sp_small;
+        catRowsW = (std::max)(rowW, catRowsW);
+    }
+    const char* favAdd = ru ? "В избранное [F]" : "Favorite [F]";
+    const char* favRemove = ru ? "Убрать отметку [F]" : "Unfavorite [F]";
+    const char* favFull = ru ? "Избранное заполнено" : "Favorites full";
+    const char* tryLabel = ru ? "Примерка [P]" : "Try on [P]";
+    const char* cancelLabel = ru ? "Отмена [P]" : "Cancel [P]";
+    const char* wearLabel = ru ? "Надеть [Enter]" : "Wear [Enter]";
+    const float trialRowW = (std::max)({MeasureBtnW(ui, favAdd, probeM), MeasureBtnW(ui, favRemove, probeM),
+                                     MeasureBtnW(ui, favFull, probeM)}) + 2 * probeM.sp_small +
+        (std::max)(MeasureBtnW(ui, tryLabel, probeM), MeasureBtnW(ui, cancelLabel, probeM)) + MeasureBtnW(ui, wearLabel, probeM);
     const float quickRowW =
-        MeasureBtnW(ui, ru ? "< Пред" : "< Prev", probeM) + probeM.sp_small +
-        MeasureBtnW(ui, ru ? "След >" : "Next >", probeM) + probeM.sp_small +
+        MeasureBtnW(ui, ru ? "< Назад" : "< Prev", probeM) + probeM.sp_small +
+        MeasureBtnW(ui, ru ? "Далее >" : "Next >", probeM) + probeM.sp_small +
         MeasureBtnW(ui, ru ? "Случайный" : "Random", probeM) + probeM.sp_small +
         MeasureBtnW(ui, ru ? "Ваниль" : "Vanilla", probeM);
     const float settingsRowW =
@@ -504,59 +567,35 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
         MeasureBtnW(ui, "F8", probeM) + probeM.sp_small +
         MeasureBtnW(ui, "F9", probeM) + probeM.sp_small +
         MeasureBtnW(ui, "F10", probeM);
-    const float hint1W = MeasureText(
-        ui,
-        ru ? "Up/Dn: скин | Left/Right: фильтр | R: случ. | Esc: закрыть"
-           : "Up/Down: skin | Left/Right: filter | R: random | Esc: close",
-        fontH
-    ).x;
-    const float hint2W = MeasureText(
-        ui,
-        ru ? "Нажмите C/V (вне Гардероба) для вида от 3-го лица"
-           : "Press C/V (outside Wardrobe) for 3rd-person view",
-        fontH
-    ).x;
-
-    const bool hasWarning = (!ctx.avatar_injected || customCount == 0);
-    const float warningW = hasWarning
-        ? MeasureText(
-              ui,
-              ru ? "character_skins/skins.toml не загружен — доступны ванильные образы"
-                 : "character_skins/skins.toml not loaded - vanilla outfits only",
-              fontH
-          ).x
-        : 0.0f;
-
-    float extraCatsRowW = 0.0f;
-    for (size_t ei = 0; ei < extraCats.size(); ++ei) {
-        if (ei > 0) {
-            extraCatsRowW += probeM.sp_small;
-        }
-        extraCatsRowW += MeasureBtnW(ui, extraCats[ei].c_str(), probeM);
-    }
+    const char* keysHint = ru ? "Вверх/вниз: образ   Влево/вправо: фильтр   R: случайный   Esc: выход"
+                              : "Up/Dn: look   Left/Right: filter   R: shuffle   Esc: close";
+    const char* viewHint = ru ? "C/V до открытия гардероба: вид от третьего лица"
+                              : "Use C/V before opening to switch to third person";
+    const char* fittingHint = ru ? "Только вы видите примерку. Закройте окно для отмены."
+                                 : "Only you see this preview. Closing discards it.";
+    const float hint1W = MeasureText(ui, keysHint, fontH).x;
+    const float hint2W = (std::max)(MeasureText(ui, viewHint, fontH).x, MeasureText(ui, fittingHint, fontH).x);
+    const char* missingText = ru ? "Каталог недоступен: только стандартные образы" : "Catalog unavailable: vanilla outfits only";
+    const char* saveText = ru ? "Не сохранено. Повторить##dtcs_retry" : "Not saved. Retry##dtcs_retry";
+    const bool hasWarning = !customCount || ctx.save_failed;
+    const float warningW = (std::max)(MeasureText(ui, missingText, fontH).x, MeasureBtnW(ui, saveText, probeM));
 
     // Also measure widest outfit label so long names (e.g. "Монтажник металлоконструкций") never clip
     float widestOutfitLineW = 0.0f;
     for (int idx = 0; idx < totalOutfits; ++idx) {
         const std::string nm = GetOutfitDisplayName(idx, ctx.catalog, ru);
-        char sampleActive[256]{};
-        _snprintf_s(
-            sampleActive, sizeof(sampleActive), _TRUNCATE,
-            ru ? "Активный [%d/%d]: %s" : "Active [%d/%d]: %s",
-            totalOutfits, totalOutfits, nm.c_str()
-        );
-        widestOutfitLineW = (std::max)(widestOutfitLineW, MeasureText(ui, sampleActive, fontH).x);
+        const auto sample = (ru ? "Примерка  #00   " : "Trying on  #00   ") + nm;
+        widestOutfitLineW = (std::max)(widestOutfitLineW, MeasureText(ui, sample.c_str(), fontH).x);
     }
 
     float widestRow = headerRowW;
-    widestRow = (std::max)(widestRow, catRow1W);
-    widestRow = (std::max)(widestRow, catRow2W);
+    widestRow = (std::max)(widestRow, catRowsW);
+    widestRow = (std::max)(widestRow, trialRowW);
     widestRow = (std::max)(widestRow, quickRowW);
     widestRow = (std::max)(widestRow, settingsRowW);
     widestRow = (std::max)(widestRow, hint1W);
     widestRow = (std::max)(widestRow, hint2W);
     widestRow = (std::max)(widestRow, warningW);
-    widestRow = (std::max)(widestRow, extraCatsRowW);
     widestRow = (std::max)(widestRow, widestOutfitLineW);
 
     WardrobeLayoutInput layoutIn{};
@@ -566,7 +605,8 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
     layoutIn.settings_row_w = settingsRowW;
     layoutIn.has_config = (ctx.config != nullptr);
     layoutIn.has_warning = hasWarning;
-    layoutIn.has_extra_cats = !extraCats.empty();
+    layoutIn.extra_category_rows = extraCats.size();
+    layoutIn.fitting = IsTryingOn();
     const WardrobeLayoutMetrics layout = ComputeWardrobeLayout(layoutIn);
 
     const bool viewportOrFontChanged =
@@ -601,79 +641,33 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
         if (StyledButton(ui, " X ##dtcs_close",
                          PackCol(156, 48, 48, 235), PackCol(190, 62, 62, 250), PackCol(124, 34, 34, 255),
                          0.0f, 0.0f)) {
-            g_ui.open = false;
+            SetPanelOpen(false);
+            ui.end();
+            ui.pop_style_color(3);
+            return;
         }
 
-        // Active skin readout
         const std::string activeName = GetOutfitDisplayName(displayActiveIdx, ctx.catalog, ru);
-        char activeBuf[256]{};
-        if (ru) {
-            _snprintf_s(activeBuf, sizeof(activeBuf), _TRUNCATE, "Активный [%d/%d]: %s",
-                        displayActiveIdx + 1, totalOutfits, activeName.c_str());
-        } else {
-            _snprintf_s(activeBuf, sizeof(activeBuf), _TRUNCATE, "Active [%d/%d]: %s",
-                        displayActiveIdx + 1, totalOutfits, activeName.c_str());
+        const char* status = IsTryingOn() ? (ru ? "Примерка" : "Trying on") : (ru ? "Надето" : "Wearing");
+        ui.text_colored(IsTryingOn() ? &kColGold : &kColCyan, "%s  %s   %s", status,
+                        LookTag(displayActiveIdx).c_str(), activeName.c_str());
+        if (IsTryingOn()) {
+            const auto original = GetOutfitDisplayName(equipped, ctx.catalog, ru);
+            ui.text_colored(&kColMuted, "%s  %s   %s", ru ? "Надето" : "Wearing",
+                            LookTag(equipped).c_str(), original.c_str());
         }
-        ui.text_colored(&kColCyan, "%s", activeBuf);
-
-        if (!ctx.avatar_injected || customCount == 0) {
-            ui.text_colored(
-                &kColWarn,
-                "%s",
-                ru ? "character_skins/skins.toml не загружен — доступны ванильные образы"
-                   : "character_skins/skins.toml not loaded - vanilla outfits only"
-            );
+        if (ctx.save_failed && ctx.on_config_changed) {
+            if (ChipButton(ui, saveText, true)) ctx.on_config_changed(ctx.user);
+        } else if (!customCount) {
+            ui.text_colored(&kColWarn, "%s", missingText);
         }
 
-        // Category filter buttons (2 compact rows with live counts)
-        bool categoryClicked = false;
-        if (ChipButton(ui, catAllBuf, g_ui.catBucket == CategoryBucket::All)) {
-            g_ui.catBucket = CategoryBucket::All;
-            categoryClicked = true;
-        }
-        ui.same_line(0.0f, layout.sp_small);
-        if (ChipButton(ui, catConBuf, g_ui.catBucket == CategoryBucket::Construction)) {
-            g_ui.catBucket = CategoryBucket::Construction;
-            categoryClicked = true;
-        }
-        ui.same_line(0.0f, layout.sp_small);
-        if (ChipButton(ui, catMchBuf, g_ui.catBucket == CategoryBucket::Machinery)) {
-            g_ui.catBucket = CategoryBucket::Machinery;
-            categoryClicked = true;
-        }
-
-        if (ChipButton(ui, catSrvBuf, g_ui.catBucket == CategoryBucket::Services)) {
-            g_ui.catBucket = CategoryBucket::Services;
-            categoryClicked = true;
-        }
-        ui.same_line(0.0f, layout.sp_small);
-        if (ChipButton(ui, catExpBuf, g_ui.catBucket == CategoryBucket::Expedition)) {
-            g_ui.catBucket = CategoryBucket::Expedition;
-            categoryClicked = true;
-        }
-        ui.same_line(0.0f, layout.sp_small);
-        if (ChipButton(ui, catVanBuf, g_ui.catBucket == CategoryBucket::Vanilla)) {
-            g_ui.catBucket = CategoryBucket::Vanilla;
-            categoryClicked = true;
-        }
-
-        // Extra custom categories placed cleanly on their own row so Row 2 never overflows
-        for (size_t ei = 0; ei < extraCats.size(); ++ei) {
-            if (ei > 0) {
-                ui.same_line(0.0f, layout.sp_small);
+        for (size_t i = 0; i < tabs.size(); ++i) {
+            if (i && i != 4 && tabs[i].bucket != CategoryBucket::Extra) ui.same_line(0.0f, layout.sp_small);
+            if (ChipButton(ui, tabs[i].label.c_str(), activeTab(tabs[i]))) {
+                setTab(tabs[i]);
+                rows = buildRows();
             }
-            const std::string& extraCat = extraCats[ei];
-            const std::string btnLbl = extraCat + "##cat_ex_" + extraCat;
-            const bool active = (g_ui.catBucket == CategoryBucket::Extra && g_ui.extraCategory == extraCat);
-            if (ChipButton(ui, btnLbl.c_str(), active)) {
-                g_ui.catBucket = CategoryBucket::Extra;
-                g_ui.extraCategory = extraCat;
-                categoryClicked = true;
-            }
-        }
-
-        if (categoryClicked) {
-            rows = buildRows();
         }
 
         // Scrollable outfit list (negative Y dynamically fills space above footer,
@@ -687,7 +681,10 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
 
         if (listVisible) {
             if (rows.empty()) {
-                ui.text_colored(&kColMuted, "%s", ru ? "Нет скинов в этой категории" : "No skins in this category");
+                const char* empty = g_ui.catBucket == CategoryBucket::Favorites
+                    ? (ru ? "Нажмите F, чтобы добавить текущий образ" : "Press F to favorite your current look")
+                    : (ru ? "Нет образов в этой категории" : "No outfits in this category");
+                ui.text_colored(&kColMuted, "%s", empty);
             }
             for (const OutfitRow& row : rows) {
                 const bool isSelected = (row.index == displayActiveIdx);
@@ -699,26 +696,14 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
                     ui.push_id_str(idBuf);
                 }
 
-                char labelBuf[256]{};
-                if (row.isVanilla) {
-                    _snprintf_s(labelBuf, sizeof(labelBuf), _TRUNCATE, "%s[V%d] %s",
-                                isSelected ? "> " : "  ", row.index + 1, displayName.c_str());
-                } else {
-                    const int num = row.index - kVanillaOutfitCount + 1;
-                    _snprintf_s(labelBuf, sizeof(labelBuf), _TRUNCATE, "%s#%02d  %s",
-                                isSelected ? "> " : "  ", num, displayName.c_str());
-                }
-
+                const std::string label = std::string(isSelected ? "> " : "  ") + (row.favorite ? "* " : "") +
+                    LookTag(row.index) + "  " + displayName;
                 const uint32_t colN = isSelected ? PackCol(42, 134, 88, 245) : PackCol(34, 41, 53, 225);
                 const uint32_t colH = isSelected ? PackCol(54, 160, 108, 255) : PackCol(54, 66, 84, 245);
                 const uint32_t colA = isSelected ? PackCol(30, 106, 68, 255) : PackCol(28, 34, 44, 255);
 
                 // Full dynamic inner width (-1.0f) and native ImGui auto-height (0.0f) — never vertically sliced!
-                if (StyledButton(ui, labelBuf, colN, colH, colA, -1.0f, 0.0f)) {
-                    if (ctx.on_select_outfit) {
-                        ctx.on_select_outfit(ctx.user, row.index, true);
-                    }
-                }
+                if (StyledButton(ui, label.c_str(), colN, colH, colA, -1.0f, 0.0f)) clickedLook = row.index;
 
                 if (ui.is_item_hovered && ui.set_tooltip && ui.is_item_hovered(kHoveredDefault)) {
                     if (row.skin) {
@@ -748,30 +733,42 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
         }
 
         // Quick action row: Prev / Next / Random / Vanilla (auto width & native height)
-        if (StyledButton(ui, ru ? "< Пред##dtcs_prev" : "< Prev##dtcs_prev",
+        if (StyledButton(ui, ru ? "< Назад##dtcs_prev" : "< Prev##dtcs_prev",
                          PackCol(46, 86, 128, 235), PackCol(60, 108, 158, 250), PackCol(34, 66, 100, 255),
                          0.0f, 0.0f)) {
-            stepOutfit(-1);
+            step = Step::Previous;
         }
         ui.same_line(0.0f, layout.sp_small);
-        if (StyledButton(ui, ru ? "След >##dtcs_next" : "Next >##dtcs_next",
+        if (StyledButton(ui, ru ? "Далее >##dtcs_next" : "Next >##dtcs_next",
                          PackCol(46, 86, 128, 235), PackCol(60, 108, 158, 250), PackCol(34, 66, 100, 255),
                          0.0f, 0.0f)) {
-            stepOutfit(1);
+            step = Step::Next;
         }
         ui.same_line(0.0f, layout.sp_small);
         if (StyledButton(ui, ru ? "Случайный##dtcs_rnd" : "Random##dtcs_rnd",
                          PackCol(124, 86, 38, 235), PackCol(156, 110, 50, 250), PackCol(98, 66, 28, 255),
                          0.0f, 0.0f)) {
-            stepOutfit(0);
+            step = Step::Shuffle;
         }
         ui.same_line(0.0f, layout.sp_small);
         if (StyledButton(ui, ru ? "Ваниль##dtcs_van" : "Vanilla##dtcs_van",
                          PackCol(74, 78, 90, 235), PackCol(96, 102, 118, 250), PackCol(56, 60, 70, 255),
                          0.0f, 0.0f)) {
-            if (ctx.on_select_outfit) {
-                ctx.on_select_outfit(ctx.user, 0, true);
-            }
+            clickedLook = 0;
+        }
+
+        // The same selected look is used for local fittings and favorites. Saving a star
+        // during a fitting must not persist the preview as the equipped skin.
+        if (ctx.config) {
+            const bool starred = isFavorite(displayActiveIdx);
+            const bool full = !starred && ctx.config->favorite_skins.size() >= kMaxFavorites;
+            if (ChipButton(ui, starred ? favRemove : (full ? favFull : favAdd), starred)) favorite = true;
+            ui.same_line(0.0f, layout.sp_small);
+        }
+        if (ChipButton(ui, IsTryingOn() ? cancelLabel : tryLabel, IsTryingOn())) tryOn = true;
+        if (IsTryingOn()) {
+            ui.same_line(0.0f, layout.sp_small);
+            if (StyledButton(ui, wearLabel, PackCol(32, 124, 80), PackCol(42, 150, 92), PackCol(23, 95, 63))) apply = true;
         }
 
         // Settings row: Language + Hotkey (wraps cleanly onto 2 lines on cramped viewports)
@@ -811,22 +808,24 @@ void RenderWardrobeOverlay(const WardrobeContext& ctx) {
             if (ChipButton(ui, "F10##dtcs_k10", curKey == "F10")) setKey("F10");
         }
 
-        // Footer hints: keyboard navigation + 3rd-person view
-        ui.text_colored(
-            &kColMuted,
-            "%s",
-            ru ? "Up/Dn: скин | Left/Right: фильтр | R: случ. | Esc: закрыть"
-               : "Up/Down: skin | Left/Right: filter | R: random | Esc: close"
-        );
-        ui.text_colored(
-            &kColGreen,
-            "%s",
-            ru ? "Нажмите C/V (вне Гардероба) для вида от 3-го лица"
-               : "Press C/V (outside Wardrobe) for 3rd-person view"
-        );
+        ui.text_colored(&kColMuted, "%s", keysHint);
+        ui.text_colored(IsTryingOn() ? &kColGold : &kColGreen, "%s", IsTryingOn() ? fittingHint : viewHint);
     }
     ui.end();
     ui.pop_style_color(3);
+
+    if (tryOn) toggleFitting();
+    else if (apply && IsTryingOn()) wear();
+    else if (favorite) toggleFavorite();
+    else if (clickedLook >= 0) {
+        if (!IsTryingOn() && clickedLook == 0 && equipped == 0 && ctx.config &&
+            ctx.config->selected_skin != "vanilla_0") {
+            // A missing or legacy ID can already render as the default. An explicit
+            // reset should still clear it on disk, without a redundant announcement.
+            ctx.config->selected_skin = "vanilla_0";
+            if (ctx.on_config_changed) ctx.on_config_changed(ctx.user);
+        } else select(clickedLook);
+    } else if (step != Step::None) stepOutfit(step);
 }
 
 } // namespace dtcs::ui

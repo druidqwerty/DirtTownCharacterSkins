@@ -72,6 +72,9 @@ struct WardrobeNavInput {
     bool prev_cat  = false; // Left edge
     bool next_cat  = false; // Right edge
     bool random    = false; // R edge
+    bool favorite  = false; // F: toggle the displayed look in Favorites
+    bool try_on    = false; // P: start or discard a private fitting
+    bool apply     = false; // Enter: equip the private preview
 };
 
 struct WardrobeContext {
@@ -82,6 +85,7 @@ struct WardrobeContext {
     int total_outfits = kVanillaOutfitCount;
     bool avatar_injected = false;
     bool use_ru = false;
+    bool save_failed = false;
     WardrobeNavInput nav{};
 
     void (*on_select_outfit)(void* user, int newIndex, bool showToast) = nullptr;
@@ -96,7 +100,8 @@ struct WardrobeLayoutInput {
     float settings_row_w = 400.0f;
     bool has_config = true;
     bool has_warning = false;
-    bool has_extra_cats = false;
+    size_t extra_category_rows = 0;
+    bool fitting = false;
 };
 
 struct WardrobeLayoutMetrics {
@@ -130,6 +135,10 @@ void TogglePanel();
 void SetPanelOpen(bool open);
 bool IsPanelOpen();
 void ResetUiState();
+
+// Render-only: co-op announcements, snapshots and configuration always use the equipped index.
+int DisplayedOutfitIndex(int equippedIndex);
+bool IsTryingOn();
 
 // Returns localized display name for any outfit index (0..3 vanilla, 4.. custom).
 std::string GetOutfitDisplayName(int outfitIndex, const SkinsCatalog* catalog, bool useRu);
