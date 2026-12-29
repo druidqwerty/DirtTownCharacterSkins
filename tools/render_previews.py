@@ -3,7 +3,8 @@ Blender 5.3 preview renderer for Dirt Town Character Skins Pack.
 Renders:
   1. docs/preview_grid.png   (1920x1080, 5x4 contact sheet of skins #01-#20 with crisp EN/RU titles)
   2. docs/preview_grid_2.png (1920x1080, 5x4 contact sheet of skins #21-#40 with crisp EN/RU titles)
-  3. workshop/preview.png    (1280x720, <880 KiB, 16:9 Dirt Town quarry showcase hero banner)
+  3. docs/preview_grid_3.png (1920x1080, summer and winter pairs for Field Crew #41-#48)
+  4. workshop/preview.png    (1280x720, <880 KiB, 16:9 Dirt Town quarry showcase hero banner)
 
 Usage:
   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/render_previews.py
@@ -184,7 +185,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="dt_previews_") as tmp_s:
         tmp = Path(tmp_s)
         # ------------------------------------------------------------------
-        # 1. Render all 40 individual character cards (full head-to-boot 3/4 view!)
+        # 1. Render the first 40 individual character cards (full head-to-boot 3/4 view!)
         # ------------------------------------------------------------------
         cam = _setup_studio_scene(576, 384)
         _aim_camera(cam, (-0.58, -3.52, 1.11), (0.0, 0.0, 0.91), lens=44.0)
@@ -197,8 +198,8 @@ def main() -> None:
         tk_bsdf.inputs["Base Color"].default_value = (0.16, 0.17, 0.19, 1.0)
 
         card_paths = []
-        total_skins = len(SKINS)
-        for skin in SKINS:
+        total_skins = 40  # two original 5x4 sheets; Field Crew uses paired views below
+        for skin in SKINS[:total_skins]:
             num = skin["num"]
             tag = f"{num:02d}"
             # Show winter outfit for arctic_convoy (#13) & taiga_trapper (#37), summer workwear + pants for all others
@@ -375,14 +376,14 @@ def build_contact_sheet(skin_slice, out_path, title_text):
 build_contact_sheet(
     skins[:20],
     grid1_out,
-    "DIRT TOWN: CHARACTER SKINS PACK — 40 PROCEDURAL 3D OUTFITS (1/2: #01–#20)",
+    "DIRT TOWN: CHARACTER SKINS PACK — {len(SKINS)} PROCEDURAL 3D OUTFITS (1/3: #01–#20)",
 )
 saved_info = [f"{{grid1_out.name}} ({{grid1_out.stat().st_size/1024:.1f}} KiB)"]
 if len(skins) > 20:
     build_contact_sheet(
         skins[20:40],
         grid2_out,
-        "DIRT TOWN: CHARACTER SKINS PACK — 40 PROCEDURAL 3D OUTFITS (2/2: #21–#40)",
+        "DIRT TOWN: CHARACTER SKINS PACK — {len(SKINS)} PROCEDURAL 3D OUTFITS (2/3: #21–#40)",
     )
     saved_info.append(f"{{grid2_out.name}} ({{grid2_out.stat().st_size/1024:.1f}} KiB)")
 
@@ -395,11 +396,11 @@ hdraw.rectangle([0, 660, 1280, 720], fill=(18, 16, 14, 185))
 f_h1 = load_font(36, bold=True)
 f_h2 = load_font(20, bold=False)
 hdraw.text((34, 18), "CHARACTER SKINS PACK", font=f_h1, fill=(248, 244, 236, 255))
-badge_txt = "40 CUSTOM 3D WORKWEAR OUTFITS"
+badge_txt = "{len(SKINS)} CUSTOM 3D WORKWEAR OUTFITS"
 badge_bbox = hdraw.textbbox((0, 0), badge_txt, font=f_h2)
 badge_w = badge_bbox[2] - badge_bbox[0]
 hdraw.text((1280 - 34 - badge_w, 29), badge_txt, font=f_h2, fill=(240, 198, 72, 255))
-hdraw.text((34, 678), "Dirt Town  •  40 Unique 3D Helmets, Gear, Backpacks & Tools  •  Summer & Winter", font=f_h2, fill=(224, 218, 206, 255))
+hdraw.text((34, 678), "Dirt Town  •  {len(SKINS)} Unique 3D Helmets, Gear, Backpacks & Tools  •  Summer & Winter", font=f_h2, fill=(224, 218, 206, 255))
 
 # Save crisp 24-bit truecolor RGB PNG (< 960 KiB for Steam's 1 MiB limit, zero 8-bit palette banding!)
 hero.save(ws_out, format="PNG", optimize=True, compress_level=9)
@@ -417,6 +418,8 @@ print("Saved " + ", ".join(saved_info))
         comp_env["PYTHONUTF8"] = "1"
         subprocess.run(["python", str(comp_script)], check=True, env=comp_env)
 
+    from preview_field_crew import render_sheet
+    render_sheet(ASSETS_DIR, DOCS_DIR / "preview_grid_3.png")
     print(f"[render_previews] DONE in {time.time() - t0:.1f}s")
 
 

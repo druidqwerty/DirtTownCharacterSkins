@@ -1,5 +1,5 @@
 """
-Catalog of all 40 procedural 3D character skins for Dirt Town.
+Catalog of procedural 3D character skins for Dirt Town.
 Each entry defines metadata, 3D headgear & body gear recipes, material palettes,
 and original procedural clothing texture recipes (flannel, puffer, pants, shorts, boots).
 """
@@ -1026,5 +1026,66 @@ SKINS: List[Dict[str, Any]] = [
     },
 ]
 
-assert len(SKINS) == 40
-assert len({s["id"] for s in SKINS}) == 40
+
+def _field_crew(num, sid, en, ru, category, head, gear, colors, shirt, parka, pants, boots, *,
+                style="work_shirt", insulated="hivis_parka", tape=True, dirt=0.25, oil=False, frost=False):
+    """Field Crew fabrics share the trim, leather and webbing colours of the hardware."""
+    primary, secondary, accent, leather, dark, stripe = colors
+    wear = {"dirt": dirt, "oil": oil, "frost": frost}
+    return {
+        "num": num, "id": sid, "name_en": en, "name_ru": ru,
+        "category": category, "collection": "field_crew",
+        "head_type": head, "gear_type": gear,
+        "palette": {"primary": primary, "secondary": secondary, "accent": accent,
+                    "metal": (187, 197, 205), "leather": leather, "dark": dark, "stripe": stripe},
+        "clothing": {
+            "flannel": {"style": style, "base": shirt, "accent": dark, "plaid": accent, "stripe": tape, **wear},
+            "puffer": {"style": insulated, "base": parka, "accent": accent, "stripe": tape, **wear},
+            "pants": {"style": "work_canvas", "base": pants, "knee": dark, "stripe": tape, **wear},
+            "shorts": {"style": "cargo_work", "base": pants, "accent": secondary, **wear},
+            "boots": {"style": boots, "leather": leather, "sole": dark, "mud": dirt + 0.08, **wear},
+        },
+    }
+
+
+SKINS.extend([
+    _field_crew(41, "glass_installer", "Glass Installer", "Монтажник стекла", "construction",
+                "glazier_shield", "vacuum_lifter",
+                ((236, 243, 245), (23, 138, 161), (249, 185, 37), (63, 68, 72), (25, 44, 64), (181, 240, 242)),
+                (47, 83, 104), (27, 75, 98), (53, 69, 82), "steel_toe", dirt=0.12),
+    _field_crew(42, "cable_layer", "Cable Layer", "Кабельщик", "construction",
+                "cable_lamp", "cable_reel",
+                ((250, 132, 26), (57, 63, 98), (245, 109, 24), (103, 64, 41), (31, 35, 46), (242, 222, 98)),
+                (93, 95, 126), (53, 56, 82), (65, 61, 65), "hiking_work", style="plaid", dirt=0.36),
+    _field_crew(43, "tire_service", "Tire Technician", "Шиномонтажник", "heavy_machinery",
+                "pit_ear_defenders", "impact_driver",
+                ((173, 26, 48), (57, 59, 66), (229, 39, 43), (61, 46, 43), (27, 28, 37), (232, 223, 206)),
+                (154, 38, 45), (100, 32, 41), (54, 56, 65), "steel_toe", style="oil_chambray",
+                insulated="quilted_work", oil=True, tape=False, dirt=0.48),
+    _field_crew(44, "pump_operator", "Pump Operator", "Машинист насоса", "heavy_machinery",
+                "pump_splash_helmet", "pump_manifold",
+                ((51, 126, 72), (210, 174, 47), (188, 45, 29), (58, 64, 50), (25, 49, 44), (241, 237, 203)),
+                (36, 92, 77), (35, 72, 68), (51, 69, 59), "rubber_mud", dirt=0.41),
+    _field_crew(45, "drone_pilot", "Drone Pilot", "Пилот дрона", "specialist",
+                "fpv_display", "quad_carrier",
+                ((51, 47, 78), (63, 64, 100), (84, 233, 210), (43, 45, 60), (23, 26, 44), (229, 232, 245)),
+                (92, 106, 149), (57, 59, 91), (48, 50, 74), "tactical_boot", style="tech_jacket",
+                insulated="polar_parka", tape=False, dirt=0.10),
+    _field_crew(46, "field_camera", "Field Photographer", "Полевой фотограф", "specialist",
+                "canvas_sunhat", "camera_tripod",
+                ((191, 156, 108), (124, 92, 58), (227, 154, 51), (95, 57, 32), (35, 33, 31), (233, 219, 180)),
+                (110, 126, 93), (90, 97, 72), (105, 90, 67), "hiking_work", style="field_shirt",
+                insulated="quilted_work", tape=False, dirt=0.22),
+    _field_crew(47, "river_guide", "River Guide", "Речной проводник", "expedition",
+                "river_helmet", "life_ring",
+                ((245, 194, 29), (240, 77, 24), (255, 175, 32), (41, 57, 72), (22, 43, 63), (244, 245, 235)),
+                (34, 92, 145), (31, 68, 103), (36, 63, 90), "rubber_mud", style="tech_jacket", dirt=0.17),
+    _field_crew(48, "weather_scout", "Weather Observer", "Метеонаблюдатель", "expedition",
+                "storm_knit", "weather_station",
+                ((144, 44, 85), (55, 102, 125), (236, 119, 52), (68, 47, 43), (41, 38, 60), (212, 239, 248)),
+                (120, 57, 88), (114, 44, 76), (54, 57, 79), "arctic_boot", style="plaid",
+                insulated="polar_parka", tape=False, frost=True, dirt=0.14),
+])
+
+assert [s["num"] for s in SKINS] == list(range(1, 49))
+assert len({s["id"] for s in SKINS}) == len(SKINS)

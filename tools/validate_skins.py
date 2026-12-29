@@ -24,6 +24,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from digs_io import DEFAULT_DATA_PACK, DataPackReader, parse_skin
+from skin_catalog import SKINS
 
 VALID_CATEGORIES = {"construction", "heavy_machinery", "specialist", "expedition"}
 
@@ -87,7 +88,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Validate Dirt Town Character Skins assets")
     ap.add_argument("--assets-dir", type=Path, default=ASSETS_DIR)
     ap.add_argument("--data-pack", type=Path, default=DEFAULT_DATA_PACK)
-    ap.add_argument("--expected-count", type=int, default=40, help="Expected number of skins in skins.toml (default: 40)")
+    ap.add_argument("--expected-count", type=int, default=len(SKINS), help="Expected skin count (default: %(default)s)")
     ap.add_argument("--ci", action="store_true", help="Skip data.pack bare_body.skin byte comparison")
     args = ap.parse_args()
 
@@ -104,6 +105,27 @@ def main() -> int:
         errors.append("skins.toml missing top-level version")
     if len(skins) != args.expected_count:
         errors.append(f"Expected exactly {args.expected_count} skins in skins.toml, found {len(skins)}")
+
+    # A referenced file can still be bound to the wrong skin, season, or slot.
+    field_meshes = set()
+    if args.expected_count == len(SKINS):
+        if version != "1.3.0":
+            errors.append(f"Unexpected official catalog version: {version!r}")
+        for item, expected in zip(skins, SKINS):
+            tag = f"{expected['num']:02d}"
+            fields = {k: expected[k] for k in ("id", "name_en", "name_ru", "category")}
+            if 41 <= expected["num"] <= 48:
+                fields["collection"] = "field_crew"
+                field_meshes.update((f"head_{tag}.skin", f"gear_{tag}.skin", f"gear_{tag}_w.skin"))
+            fields["summer_garments"] = {"avatar/hair.skin": f"avatar/dtskins/head_{tag}.skin",
+                                        "avatar/goggles.skin": f"avatar/dtskins/gear_{tag}.skin"}
+            fields["winter_garments"] = {"avatar/beanie.skin": f"avatar/dtskins/head_{tag}.skin",
+                                        "avatar/goggles_winter.skin": f"avatar/dtskins/gear_{tag}_w.skin"}
+            fields["textures"] = {f"avatar/{slot}.skin": f"avatar/dtskins/{slot}_{tag}.png"
+                                  for slot in ("flannel", "puffer", "pants", "shorts", "boots")}
+            if fields != item:
+                diff = sorted(k for k in fields.keys() | item.keys() if fields.get(k) != item.get(k))
+                errors.append(f"Skin #{tag} differs from official catalog: {diff}")
 
     seen_ids = set()
     ref_skins: set[Path] = set()
@@ -235,6 +257,14 @@ def main() -> int:
         ccw = float(np.mean(np.sum(fn * avg_n, axis=1) >= 0.0))
         if ccw < 0.99:
             errors.append(f"{sf.name}: winding CCW ratio too low ({ccw:.3f})")
+
+        if sf.name in field_meshes:
+            # Old meshes are frozen; hold new equipment to stricter geometry and bone rules.
+            if np.any(np.linalg.norm(fn, axis=1) == 0) or ccw < 1.0:
+                errors.append(f"{sf.name}: degenerate or inverted triangle")
+            allowed = {13, 18, 23} if sf.name.startswith("head_") else {0, 3, 10, 13, 17, 20}
+            if not set(v["joints"][v["weights"] > 0]).issubset(allowed):
+                errors.append(f"{sf.name}: unexpected joint for equipment region")
 
         tcnt = icnt // 3
         if sf.name.startswith("head_"):
